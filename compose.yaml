@@ -94,6 +94,8 @@ services:
   # paperless-ai service
   paperless-ai:
     image: clusterzx/paperless-ai:latest
+    entrypoint: ["/bin/bash", "/app/prompt-entrypoint.sh"]
+    command: ["/bin/bash", "/app/start-services.sh"]
     container_name: paperless-ai
     restart: unless-stopped
     depends_on:
@@ -103,8 +105,15 @@ services:
       - "3000:3000"
     env_file:
       - ./paperless-ai/.env
+    environment:
+      DISABLE_AUTOMATIC_PROCESSING: "yes"
     volumes:
       - ./paperless-ai/data:/app/data
+      - ./paperless-ai/prompt.txt:/app/prompt.txt:ro
+      - ./paperless-ai/prompt-entrypoint.sh:/app/prompt-entrypoint.sh:ro
+      - ./paperless-ai/sync-prompt.cjs:/app/sync-prompt.cjs:ro
+      - ./paperless-ai/patch-dashboard.cjs:/app/patch-dashboard.cjs:ro
+      - ./paperless-ai/restriction-prompt-service.cjs:/app/services/restrictionPromptService.js:ro
   
 
   # paperless-gpt service
@@ -121,6 +130,8 @@ services:
       - ./paperless-gpt/.env
     volumes:
       - ./paperless-gpt/prompts:/app/prompts # Mount the prompts directory
+      - ./paperless-gpt/config:/app/config
+      - ./paperless-gpt/db:/app/db
 
 
   # optional but helpful log viewer

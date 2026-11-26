@@ -13,6 +13,15 @@ Docker Compose stack for running Paperless-ngx with optional local AI capabiliti
 
 2. **Edit environment files**
 
+   Copy each service's `.env.example` to `.env` before editing:
+
+   ```bash
+   for template in */.env.example; do
+     [ -e "${template%.example}" ] || cp "$template" "${template%.example}"
+   done
+   ```
+
+   Local `.env` files are ignored by Git; never put credentials in the examples.
    Update passwords and secrets in each service's `.env` file:
    - `./paperless/.env` - Paperless configuration
    - `./postgres/.env` - Database credentials (must match Paperless config)

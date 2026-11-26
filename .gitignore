@@ -1,0 +1,15 @@
+/paperless-gpt/config/
+/paperless-gpt/db/
+**/.env
+/deploy/azure/.local/
+/paperless/data/
+/paperless/media/
+/paperless/export/
+/paperless/consume/
+/postgres/data/
+/redis/data/
+/paperless-ai/data/
+/ollama/data/
+/ollama/models/
+/open-webui/data/
+/dozzle/data/

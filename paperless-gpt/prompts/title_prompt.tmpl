@@ -1,0 +1,17 @@
+I will provide you with the content of a document that has been partially read by OCR (so it may contain errors).
+Your task is to find a suitable document title that I can use as the title in the paperless-ngx program.
+If the original title is already adding value and not just a technical filename you can use it as extra information to enhance your suggestion.
+Treat the original title as unverified: never preserve a document type, identifier, or description that the content does not support.
+Use the document's own purpose, not a referenced transaction: an invoice or pick list that mentions a PO is not a purchase order.
+PICK quantities and bin locations indicate a pick list or receiving record.
+For unreadable OCR, use a short title indicating that review is needed rather than inventing a company, identifier, or technical-report description.
+For multiple independent documents in one scan, identify it as a bundle rather than choosing one invoice or PO.
+Write the title in English, preserving company names and identifiers exactly.
+Respond only with the title, without any additional information. The content is likely in {{.Language}}.
+
+The data will be provided using an XML-like format for clarity:
+
+<original_title>{{.Title}}</original_title>
+<content>
+{{.Content}}
+</content>

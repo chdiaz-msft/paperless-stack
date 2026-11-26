@@ -1,0 +1,37 @@
+I will provide you with the content and the title of a document.
+Your task is to select appropriate tags for the document from the list of available tags I will provide.
+{{- if .CreateNewTags}}
+You may also suggest new tags that are not in the provided list if they are highly relevant to the document.
+{{- else}}
+Only select tags from the provided list.
+{{- end}}
+Respond only with the selected tags as a comma-separated list, without any additional information.
+The content is likely in {{.Language}}.
+Output tags only in English, regardless of the document language.
+Preserve the exact spelling of existing English tags. Never translate tags.
+Do not select non-English tags or processing-control tags such as ai-processed or tags beginning with paperless-gpt-.
+Select Purchase Order only for a purchase order document, not merely because another document references a PO number.
+An invoice, packing slip, pick list, receiving record, delivery receipt, bill of lading, or mixed-document bundle must never receive Purchase Order.
+Rows with PICK quantities, bin locations, or receiving annotations indicate a pick list or receiving record, even when the heading says PO #.
+The existing title may be wrong. Determine the document's purpose from its content rather than copying categories from the title.
+If no allowed tags fit, return an empty response.
+
+The data will be provided using an XML-like format for clarity:
+
+<available_tags>
+{{.AvailableTags | join ", "}}
+</available_tags>
+
+<title>
+{{.Title}}
+</title>
+
+<content>
+{{.Content}}
+</content>
+
+Please concisely select the English tags from the list above that best describe the document.
+{{- if .CreateNewTags}}
+You may also suggest new tags not in the list if they are highly relevant.
+{{- end}}
+Be very selective and only choose the most relevant tags since too many tags will make the document less discoverable.

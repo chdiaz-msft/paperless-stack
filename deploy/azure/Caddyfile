@@ -1,0 +1,25 @@
+{
+	admin off
+}
+
+(security_headers) {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		Strict-Transport-Security "max-age=31536000"
+	}
+}
+
+{$STAGING_HOST} {
+	import security_headers
+	reverse_proxy paperless:8000
+}
+
+https://{$STAGING_HOST}:8443 {
+	import security_headers
+	basic_auth {
+		{$GATEWAY_USER} {$GATEWAY_HASH}
+	}
+	request_header -Authorization
+	reverse_proxy paperless-gpt:8080
+}
