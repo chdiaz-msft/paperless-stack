@@ -5,7 +5,6 @@ description = "Loopback document review lab (Django) for the paperless stack"
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "django>=5.2,<5.3",
-    "django-stubs-ext>=5.2,<5.3",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
@@ -31,6 +30,7 @@ dev = [
     "deptry>=0.23",
     "django-migration-linter>=5.2",
     "django-stubs[compatible-mypy]>=5.2,<5.3",
+    "django-stubs-ext>=5.2,<5.3",
     "django-upgrade>=1.25",
     "django-zeal>=2.0",
     "djlint>=1.36",
@@ -59,6 +59,8 @@ src = ["app"]
 # Scope: the Django project in app/. phase1/, deploy/ and test_foundry.py are
 # standalone scripts with their own runtimes; see GUARDRAILS_TODO.md.
 include = ["app/**/*.py", "app/**/*.pyi"]
+# vulture_whitelist.py is a list of bare names for vulture, not runnable code.
+extend-exclude = ["vulture_whitelist.py"]
 
 [tool.ruff.lint]
 select = [
@@ -103,7 +105,8 @@ explicit_package_bases = true
 plugins = ["mypy_django_plugin.main", "pydantic.mypy"]
 enable_error_code = ["ignore-without-code"]
 # pymupdf ships partially annotated functions; calls into it are not our debt.
-untyped_calls_exclude = ["pymupdf"]
+# Third-party packages whose public constructors ship without annotations.
+untyped_calls_exclude = ["factory", "pymupdf"]
 
 [[tool.mypy.overrides]]
 # Optional Windows-only OCR extra (`--extra ocr`); absent on Linux CI.
@@ -124,6 +127,9 @@ addopts = [
     "--strict-config",
     "--cov=app",
     "--cov-report=term-missing:skip-covered",
+    # Ratchet: only ever raise this. Baseline 74.75% (Windows, 2026-12-19); Linux CI skips the
+    # 4-statement Windows ACL branch in lab_accounts (~0.12pp), so the shared floor starts at 74.5.
+    "--cov-fail-under=74.5",
 ]
 
 [tool.coverage.run]
@@ -131,10 +137,14 @@ branch = true
 source = ["app"]
 omit = ["app/**/migrations/*", "app/**/tests/*", "app/manage.py"]
 
+[tool.coverage.report]
+precision = 2
+
 # ---------------------------------------------------------------- hygiene
 [tool.deptry]
 known_first_party = ["documents", "poc", "recovery"]
-extend_exclude = ["phase1", "deploy", "test_foundry\\.py"]
+# Tests only use dev dependencies; scanning them would flag pytest as DEP004.
+extend_exclude = ["phase1", "deploy", "test_foundry\\.py", ".*/tests/.*"]
 
 [tool.deptry.package_module_name_map]
 pymupdf = "pymupdf"

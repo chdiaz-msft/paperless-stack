@@ -55,7 +55,18 @@ LAB_MAPPING: dict[str, Any] = {}
 
 # django-migration-linter: migrations that predate the guardrails are listed in
 # GUARDRAILS_TODO.md; new migrations are always linted.
-MIGRATION_LINTER_OPTIONS: dict[str, Any] = {"sql_analyser": "postgresql"}
+MIGRATION_LINTER_OPTIONS: dict[str, Any] = {
+    "sql_analyser": "postgresql",
+    # New migrations must be clean: warnings (e.g. non-concurrent indexes) fail too.
+    "warnings_as_errors": True,
+    # Already-applied history predating the linter; see GUARDRAILS_TODO.md. Never add new names.
+    "ignore_name": [
+        "0002_document_extraction_issues_document_group_position",
+        "0003_po_link_provenance",
+        "0004_structured_rows",
+        "0005_search_indexes",
+    ],
+}
 
 
 def receiver_names(raw: str) -> list[str]:

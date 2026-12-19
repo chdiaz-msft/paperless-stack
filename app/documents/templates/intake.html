@@ -1,47 +1,56 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Batch intake</h1>
-{% if perms.documents.change_document %}
-<form class="panel" method="post" enctype="multipart/form-data">
-  {% csrf_token %}
-  <h2>Upload synthetic PDFs</h2>
-  <p>Local evaluation only. Up to 25 files, 25 MiB and 200 pages per PDF.</p>
-  <input type="file" name="pdf" accept="application/pdf" multiple required aria-label="Choose PDFs">
-  <button>Queue files</button>
-</form>
-{% endif %}
-<p>Refresh to see worker progress. <a href="{% url 'intake' %}">Refresh batches</a></p>
-{% for batch in batches %}
-  <section class="panel">
-    <h2>{{ batch.created_at|date:"Y-m-d H:i:s" }} UTC &middot; {{ batch.uploads.all|length }} files
-      &middot; {{ batch.source_count }} unique sources &middot; {{ batch.document_count }} logical documents</h2>
-    <small>Batch {{ batch.pk }}</small>
-    {% for upload in batch.uploads.all %}
-      <article>
-        <strong>{{ upload.filename }}</strong>
-        {% if upload.outcome != "Received" %} &middot; {{ upload.outcome }}{% endif %}
-        {% with source=upload.source %}
-        {% if source %}
-          <p>{{ source.state }} &middot; {{ source.current|length }} documents &middot; Attempt {{ source.attempts }}
-            &middot; <a href="{% url 'original' source.pk %}" download>Download original</a></p>
-          {% if source.error %}
-            <p class="error">{{ source.error }}</p>
-            {% if source.state == "Failed" and perms.documents.change_document %}
-              <form method="post" action="{% url 'retry' source.pk %}">{% csrf_token %}<button>Retry</button></form>
+  <h1>Batch intake</h1>
+  {% if perms.documents.change_document %}
+    <form class="panel" method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <h2>Upload synthetic PDFs</h2>
+      <p>Local evaluation only. Up to 25 files, 25 MiB and 200 pages per PDF.</p>
+      <input type="file"
+             name="pdf"
+             accept="application/pdf"
+             multiple
+             required
+             aria-label="Choose PDFs">
+      <button type="submit">Queue files</button>
+    </form>
+  {% endif %}
+  <p>Refresh to see worker progress. <a href="{% url 'intake' %}">Refresh batches</a></p>
+  {% for batch in batches %}
+    <section class="panel">
+      <h2>
+        {{ batch.created_at|date:"Y-m-d H:i:s" }} UTC · {{ batch.uploads.all|length }} files
+        · {{ batch.source_count }} unique sources · {{ batch.document_count }} logical documents
+      </h2>
+      <small>Batch {{ batch.pk }}</small>
+      {% for upload in batch.uploads.all %}
+        <article>
+          <strong>{{ upload.filename }}</strong>
+          {% if upload.outcome != "Received" %}· {{ upload.outcome }}{% endif %}
+          {% with source=upload.source %}
+            {% if source %}
+              <p>
+                {{ source.state }} · {{ source.current|length }} documents · Attempt {{ source.attempts }}
+              · <a href="{% url 'original' source.pk %}" download>Download original</a></p>
+              {% if source.error %}
+                <p class="error">{{ source.error }}</p>
+                {% if source.state == "Failed" and perms.documents.change_document %}
+                  <form method="post"
+                        action="{% url 'retry' source.pk %}">{% csrf_token %}<button type="submit">Retry</button></form>
+                {% endif %}
+              {% endif %}
+              {% for doc in source.current %}
+                <p><a href="{% url 'review' doc.pk %}">{{ doc.doc_type|default:"Unclassified" }} · pp. {{ doc.pages|join:", " }}</a> — {{ doc.state }} · {{ doc.sync_state }}</p>
+                {% if "ambiguous_boundary" in doc.issues %}
+                  <p class="error">Ambiguous boundary: confirm or correct page grouping before extraction.</p>
+                {% endif %}
+              {% endfor %}
             {% endif %}
-          {% endif %}
-          {% for doc in source.current %}
-            <p><a href="{% url 'review' doc.pk %}">{{ doc.doc_type|default:"Unclassified" }} &middot; pp. {{ doc.pages|join:", " }}</a> &mdash; {{ doc.state }} &middot; {{ doc.sync_state }}</p>
-            {% if "ambiguous_boundary" in doc.issues %}
-              <p class="error">Ambiguous boundary: confirm or correct page grouping before extraction.</p>
-            {% endif %}
-          {% endfor %}
-        {% endif %}
-        {% endwith %}
-      </article>
-    {% endfor %}
-  </section>
-{% empty %}
-  <p>No batches yet.</p>
-{% endfor %}
+          {% endwith %}
+        </article>
+      {% endfor %}
+    </section>
+  {% empty %}
+    <p>No batches yet.</p>
+  {% endfor %}
 {% endblock %}

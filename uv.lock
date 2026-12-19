@@ -353,7 +353,6 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "django" },
-    { name = "django-stubs-ext" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -378,6 +377,7 @@ dev = [
     { name = "deptry" },
     { name = "django-migration-linter" },
     { name = "django-stubs", extra = ["compatible-mypy"] },
+    { name = "django-stubs-ext" },
     { name = "django-upgrade" },
     { name = "django-zeal" },
     { name = "djlint" },
@@ -398,7 +398,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "django", specifier = ">=5.2,<5.3" },
-    { name = "django-stubs-ext", specifier = ">=5.2,<5.3" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "pydantic", specifier = ">=2.10" },
     { name = "pydantic-settings", specifier = ">=2.7" },
@@ -420,6 +419,7 @@ dev = [
     { name = "deptry", specifier = ">=0.23" },
     { name = "django-migration-linter", specifier = ">=5.2" },
     { name = "django-stubs", extras = ["compatible-mypy"], specifier = ">=5.2,<5.3" },
+    { name = "django-stubs-ext", specifier = ">=5.2,<5.3" },
     { name = "django-upgrade", specifier = ">=1.25" },
     { name = "django-zeal", specifier = ">=2.0" },
     { name = "djlint", specifier = ">=1.36" },
