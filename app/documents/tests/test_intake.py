@@ -1,7 +1,7 @@
 import hashlib
 import json
 from datetime import timedelta
-from typing import Never
+from typing import Any, Never
 from unittest.mock import patch
 
 import pymupdf
@@ -15,16 +15,18 @@ from django.urls import reverse
 from django.utils import timezone
 
 from documents import extraction
+from documents.extraction import Page
 from documents.models import Projection, Source, Upload
 from documents.processing import process_one
 from documents.sync import _derived
 
 
-def packet(*texts):
+def packet(*texts: str) -> bytes:
     with pymupdf.open() as pdf:
         for text in texts:
             pdf.new_page().insert_text((30, 45), text)
-        return pdf.tobytes()
+        data: bytes = pdf.tobytes()
+        return data
 
 
 class Boundaries(SimpleTestCase):
@@ -84,17 +86,17 @@ class IntakeRecovery(TransactionTestCase):
         self.client.force_login(self.owner)
         self.data = (settings.BASE_DIR.parent / "phase1" / "fixtures" / "supplier-a.pdf").read_bytes()
 
-    def upload(self, *packets) -> None:
+    def upload(self, *packets: bytes) -> None:
         files = [SimpleUploadedFile(f"{n}.pdf", data) for n, data in enumerate(packets)]
         self.assertRedirects(self.client.post(reverse("intake"), {"pdf": files}), reverse("intake"))
 
     def test_preservation_failure_does_not_queue_or_lose_siblings(self) -> None:
         original = Source.objects.get_or_create
 
-        def fail_first(**kwargs):
-            if kwargs["defaults"]["filename"] == "0.pdf":
+        def fail_first(*, defaults: dict[str, object], **lookup: object) -> tuple[Source, bool]:
+            if defaults["filename"] == "0.pdf":
                 raise DatabaseError("private detail")
-            return original(**kwargs)
+            return original(defaults=defaults, **lookup)
 
         with patch.object(Source.objects, "get_or_create", side_effect=fail_first):
             self.upload(b"first", self.data)
@@ -128,7 +130,7 @@ class IntakeRecovery(TransactionTestCase):
         self.upload(self.data, self.data)
         original = extraction.extract
 
-        def fail_second(pages, numbers, kind):
+        def fail_second(pages: list[Page], numbers: list[int], kind: str | None) -> dict[str, Any]:
             if numbers == [4]:
                 raise RuntimeError("private detail")
             return original(pages, numbers, kind)
@@ -155,7 +157,9 @@ class IntakeRecovery(TransactionTestCase):
         assert bytes(source.data) == self.data
         assert len(source.analysis) == 10
         assert source.documents.count() == 8
-        assert source.events.get(action="Retry").before["attempts"] == 1
+        retried = source.events.get(action="Retry").before
+        assert retried is not None
+        assert retried["attempts"] == 1
         assert source.events.filter(action="Extracted").count() == 8
         self.assertContains(self.client.get(reverse("intake")), "8 logical documents")
 
@@ -163,7 +167,7 @@ class IntakeRecovery(TransactionTestCase):
         self.upload(self.data)
         original = extraction.analyze
 
-        def stale(data) -> Never:
+        def stale(_data: bytes) -> Never:
             Source.objects.update(lease=timezone.now() - timedelta(seconds=1))
             with patch.object(extraction, "analyze", original):
                 assert process_one()

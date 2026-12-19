@@ -1,11 +1,12 @@
 import hashlib
+import io
 import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from django.contrib.auth.models import User
-from django.db import connection
+from django.db import connection  # noqa: TID251 -- test double runs the SQL recovery.py sends to psql
 from django.test import TestCase
 
 import recovery
@@ -14,7 +15,7 @@ from documents.models import Document, Source
 
 class RecoveryTests(TestCase):
     def test_inventory_detects_in_place_edits_and_corrupted_original(self) -> None:
-        def query(*args, **kwargs):
+        def query(*args: str, **_kwargs: object) -> SimpleNamespace:
             with connection.cursor() as cursor:
                 cursor.execute(args[-1])
                 return SimpleNamespace(stdout=json.dumps(cursor.fetchone()[0]))
@@ -44,5 +45,5 @@ class RecoveryTests(TestCase):
         ):
             for name in (recovery.REPOSITORY, target):
                 with pytest.raises(SystemExit):
-                    recovery.volume_archive(name, restore=True, stream=None)
+                    recovery.volume_archive(name, restore=True, stream=io.BytesIO())
             run.assert_not_called()

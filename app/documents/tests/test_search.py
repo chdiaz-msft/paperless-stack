@@ -1,18 +1,23 @@
 import csv
 import json
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 from io import StringIO
+from typing import Any
 from urllib.parse import quote
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core.paginator import Page
 from django.test import TestCase
 from django.urls import reverse
 
 from documents.models import Document, Run, Source
 from documents.processing import group
 from documents.search import related
+
+Query = str | int
 
 
 class SearchTests(TestCase):
@@ -26,7 +31,7 @@ class SearchTests(TestCase):
         self.source = Source.objects.create(owner=self.user, filename="purchase.pdf", data=b"", sha256="a" * 64)
         self.private = Source.objects.create(owner=self.other, filename="private.pdf", data=b"", sha256="b" * 64)
 
-    def document(self, *keys, source=None, **values):
+    def document(self, *keys: str, source: Source | None = None, **values: object) -> Document:
         doc = Document.objects.create(
             source=source or self.source, pages=[1], headers={"PO_NUMBER": list(keys)}, **values
         )
@@ -34,22 +39,24 @@ class SearchTests(TestCase):
             doc.links.create(key=key)
         return doc
 
-    def results(self, **filters):
+    def results(self, **filters: Query) -> Page[Document]:
         response = self.client.get(reverse("search"), filters)
         assert response.status_code == 200
         self.assertNotContains(response, "private.pdf")
-        return response.context["page"]
+        page: Page[Document] = response.context["page"]
+        return page
 
-    def download(self, **filters):
+    def download(self, **filters: Query) -> list[dict[str, Any]]:
         response = self.client.get(reverse("export"), filters)
         assert response.status_code == 200
-        return json.loads(b"".join(response.streaming_content))
+        records: list[dict[str, Any]] = json.loads(response.getvalue())
+        return records
 
-    def spreadsheet(self, **filters):
+    def spreadsheet(self, **filters: Query) -> list[dict[str, str]]:
         response = self.client.get(reverse("export"), {"format": "csv", **filters})
         assert response.status_code == 200
         assert "documents.csv" in response["Content-Disposition"]
-        text = b"".join(response.streaming_content).decode("utf-8")
+        text = response.getvalue().decode("utf-8")
         return list(csv.DictReader(StringIO(text, newline="")))
 
     def test_exact_partial_and_direct_only(self) -> None:
@@ -60,8 +67,8 @@ class SearchTests(TestCase):
         lower = self.document("001-a")
         self.document("001-A", active=False)
         hidden = self.document("001-A", source=self.private)
-        self.assertCountEqual(self.results(po=" 001-A "), [origin, shared])
-        self.assertCountEqual(self.results(po="001", mode="partial"), [origin, shared, neighbor, lower])
+        assert Counter(self.results(po=" 001-A ")) == Counter([origin, shared])
+        assert Counter(self.results(po="001", mode="partial")) == Counter([origin, shared, neighbor, lower])
         links = related(origin, self.user)
         assert [link["url"] for link in links] == [reverse("review", args=[shared.pk])]
         assert "provisional" in links[0]["title"]
@@ -152,7 +159,7 @@ class SearchTests(TestCase):
         first = self.results(**filters)
         second = self.results(page=2, **filters)
         assert first.paginator.count == 26
-        self.assertCountEqual([*first, *second], matches)
+        assert Counter([*first, *second]) == Counter(matches)
         assert len(self.spreadsheet(page=2, **filters)) == 52
 
     def test_json_provenance_and_csv_literal_cells_including_zero(self) -> None:
@@ -206,7 +213,7 @@ class SearchTests(TestCase):
         assert self.client.get(reverse("export"), {"format": "bad"}).status_code == 400
 
     def test_combined_filters_and_export_precision(self) -> None:
-        values = dict(
+        values: dict[str, Any] = dict(
             vendor="New Vendor",
             doc_type="Invoice",
             doc_date=date(2026, 9, 1),
@@ -255,12 +262,12 @@ class SearchTests(TestCase):
         second = self.results(po="001", page=2)
         assert first.paginator.count == 26
         assert len(first) == 25
-        self.assertCountEqual([*first, *second], docs)
-        response = self.client.get(reverse("search"), {"po": "001", "page": 2})
+        assert Counter([*first, *second]) == Counter(docs)
+        response = self.client.get(reverse("search"), {"po": "001", "page": "2"})
         self.assertContains(response, 'href="?po=001&amp;page=1"')
         self.assertContains(response, f'href="{reverse("export")}?po=001"')
-        self.assertCountEqual(
-            [r["document_id"] for r in self.download(po="001", page=2)], [str(doc.pk) for doc in docs]
+        assert Counter([r["document_id"] for r in self.download(po="001", page=2)]) == Counter(
+            [str(doc.pk) for doc in docs]
         )
 
     def test_anonymous_and_unpermitted_users(self) -> None:

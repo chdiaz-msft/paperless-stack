@@ -1,4 +1,5 @@
 import json
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -7,8 +8,10 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from documents import extraction
+from documents.extraction import Page
 from documents.models import Document, Event, Projection, Source, VendorAlias
 from documents.processing import group, prepare_headers, snapshot, store_run
+from documents.tests._types import ClientResponse
 
 
 @override_settings(LAB_REPOSITORY_URL="", LAB_RECEIVER_NAMES=["Synthetic Receiver"])
@@ -16,7 +19,7 @@ class HeaderReview(TestCase):
     def setUp(self) -> None:
         self.owner = User.objects.create_superuser("reviewer")
         self.client.force_login(self.owner)
-        self.page = {
+        self.page: Page = {
             "text": (
                 "Bill of Lading\nPO_NUMBER: 0002-A, 0003, 0002-A\nVENDOR_NAME: Acme\n"
                 "DOC_DATE: 2024-02-29\nBOL_NUMBER: 0001-B"
@@ -27,7 +30,7 @@ class HeaderReview(TestCase):
         self.doc = group(self.source, [[1]], "worker")[0]
         self.url = reverse("review", args=[self.doc.pk])
 
-    def post(self, action, **values):
+    def post(self, action: str, **values: object) -> ClientResponse:
         doc = self.doc
         form = {
             "doc_type": doc.doc_type,
@@ -61,16 +64,17 @@ class HeaderReview(TestCase):
                     {"DOC_DATE": "20240229"},
                     {"UNEXPECTED": "extra"},
                 ):
-                    with pytest.raises(ValueError):
+                    with pytest.raises(ValueError, match=r"Unexpected fields|Enter each PO|Invalid document date"):
                         prepare_headers(doc, {**values, **invalid})
                 for field in values:
-                    missing = [] if field == "PO_NUMBER" else None
+                    missing: list[str] | None = [] if field == "PO_NUMBER" else None
                     assert f"Missing {field}" in prepare_headers(doc, {**values, field: missing})
 
     def test_aliases_and_receiver_exclusion_in_proposals(self) -> None:
         VendorAlias.objects.create(alias="ACME", canonical="Approved Supplier")
         self.post("rerun")
         result = self.doc.candidate
+        assert result is not None
         assert result["raw_headers"]["VENDOR_NAME"] == "Acme"
         assert result["headers"]["VENDOR_NAME"] == "Approved Supplier"
         assert result["confidence"]["VENDOR_NAME"] is None
@@ -99,8 +103,9 @@ class HeaderReview(TestCase):
         assert "missing_required_date" in result["issues"]
         assert "conflicting_bol_number" in result["issues"]
         assert "placeholder_po" in result["issues"]
-        for changes in ({"pages": []}, {"evidence": {"DOC_DATE": 2}}):
-            with pytest.raises(ValueError):
+        cases: tuple[dict[str, Any], ...] = ({"pages": []}, {"evidence": {"DOC_DATE": 2}})
+        for changes in cases:
+            with pytest.raises(ValueError, match="Invalid or incomplete page coverage"):
                 store_run(self.doc, {**result, **changes})
         assert self.doc.runs.count() == 1
 
@@ -111,6 +116,7 @@ class HeaderReview(TestCase):
         alias.save()
         assert self.post("accept").status_code == 409
         assert self.doc.vendor == "Acme"
+        assert self.doc.candidate is not None
         assert self.doc.candidate["headers"]["VENDOR_NAME"] == "Supplier One"
 
     def test_rerun_preserves_reviewed_links_and_rejects_mutated_proposal(self) -> None:
@@ -125,10 +131,11 @@ class HeaderReview(TestCase):
         assert snapshot(self.doc) == before
         record = self.doc.runs.latest("created_at")
         assert record.result["headers"]["PO_NUMBER"] == ["0002-A", "0003"]
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="immutable"):
             record.save()
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="immutable"):
             self.doc.runs.update(result={})
+        assert self.doc.candidate is not None
         self.doc.candidate["headers"]["PO_NUMBER"] = ["0007"]
         self.doc.save()
         assert self.post("accept").status_code == 409
@@ -142,9 +149,11 @@ class HeaderReview(TestCase):
     @override_settings(LAB_REPOSITORY_URL="mock", LAB_MAPPING={"operators": {"reviewer": 1}})
     def test_audit_failure_rolls_back_fields_links_revisions_and_outbox(self) -> None:
         before = snapshot(self.doc)
-        with patch.object(Event.objects, "create", side_effect=RuntimeError("audit failed")):
-            with pytest.raises(RuntimeError):
-                self.post("approve", PO_NUMBER=["001-X"], BOL_NUMBER="B-3")
+        with (
+            patch.object(Event.objects, "create", side_effect=RuntimeError("audit failed")),
+            pytest.raises(RuntimeError, match="audit failed"),
+        ):
+            self.post("approve", PO_NUMBER=["001-X"], BOL_NUMBER="B-3")
         self.doc.refresh_from_db()
         assert snapshot(self.doc) == before
         assert (self.doc.revision, self.doc.source.revision) == (1, 1)

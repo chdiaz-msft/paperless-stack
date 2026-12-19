@@ -3,11 +3,13 @@
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 from django.conf import settings
 from django.contrib.auth.models import Permission, User
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import transaction
+from typing_extensions import override
 
 from documents.models import Batch, Source, Upload
 from documents.processing import process_one
@@ -16,10 +18,14 @@ from documents.processing import process_one
 class Command(BaseCommand):
     help = "Preview or resume the isolated synthetic fixture import."
 
-    def add_arguments(self, parser) -> None:
+    @override
+    def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("--apply", action="store_true")
 
-    def handle(self, *args, **options) -> None:
+    @override
+    def handle(  # noqa: C901, PLR0912 -- pre-existing; see GUARDRAILS_TODO.md
+        self, *args: Any, **options: Any
+    ) -> None:
         folder = settings.BASE_DIR.parent / "phase1" / "fixtures"
         manifest = json.loads((folder / "manifest.json").read_text())
         user = User.objects.filter(username="lab-operator").first()

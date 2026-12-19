@@ -7,6 +7,7 @@ import re
 import subprocess
 import uuid
 from pathlib import Path
+from typing import IO, Any
 
 ROOT = Path(__file__).resolve().parent
 BACKUPS = ROOT / ".local" / "backups"
@@ -54,7 +55,7 @@ def require_stopped() -> None:
         raise SystemExit("Stop the isolated repository first.")
 
 
-def volume_archive(project: str, *, restore, stream) -> None:
+def volume_archive(project: str, *, restore: bool, stream: IO[bytes]) -> None:
     if restore:
         if not re.fullmatch(r"restore_[0-9a-f]{32}", project):
             raise SystemExit("Refusing non-isolated restore target.")
@@ -80,16 +81,18 @@ def volume_archive(project: str, *, restore, stream) -> None:
         subprocess.run([*command, "-cf", "-", *VOLUMES], stdout=stream, check=True)
 
 
-def digest_of(path):
+def digest_of(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def db(*args, **kwargs):
-    return subprocess.run([*COMPOSE, *args], cwd=ROOT, check=True, **kwargs)
+def db(
+    *args: str, stdin: IO[bytes] | None = None, stdout: IO[bytes] | int | None = None
+) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run([*COMPOSE, *args], cwd=ROOT, check=True, stdin=stdin, stdout=stdout)
 
 
-def inventory(database: str, *, legacy=False) -> dict[str, bool | int | str | dict[str, str]]:
+def inventory(database: str, *, legacy: bool = False) -> dict[str, Any]:
     # Hash ordered rows, not just counts: corrections, grants and links can
     # change in place. Original bytes are verified separately below.
     fingerprints = []
@@ -99,7 +102,7 @@ def inventory(database: str, *, legacy=False) -> dict[str, bool | int | str | di
             '{table}', (SELECT encode(sha256(convert_to(coalesce(string_agg(
                 encode(sha256(convert_to(({row})::text, 'UTF8')), 'hex'), '' ORDER BY id
             ), ''), 'UTF8')), 'hex') FROM {table} t)
-        """)
+        """)  # noqa: S608 -- identifiers come from the constant TABLES tuple
     extra = "" if legacy else ", 'fingerprints', json_build_object(" + ",".join(fingerprints) + ")"
     query = f"""
     SELECT json_build_object(
@@ -114,20 +117,21 @@ def inventory(database: str, *, legacy=False) -> dict[str, bool | int | str | di
         'schema', (SELECT max(name) FROM django_migrations WHERE app='documents')
         {extra}
     )
-    """
+    """  # noqa: S608 -- only constant identifiers are interpolated
     result = db("psql", "-U", "documents", "-d", database, "-Atc", query, stdout=subprocess.PIPE)
-    return json.loads(result.stdout)
+    counts: dict[str, Any] = json.loads(result.stdout)
+    return counts
 
 
-def configuration(repository):
+def configuration(repository: bool) -> dict[str, Any]:
     files = ("compose.yaml", "compose.repository.yaml", "requirements.txt", "requirements-ocr.txt")
-    result = {"format": 2, "configuration": {name: (ROOT / name).read_text() for name in files}}
+    result: dict[str, Any] = {"format": 2, "configuration": {name: (ROOT / name).read_text() for name in files}}
     if repository:
         result["mapping"] = json.loads((ROOT / ".local" / "repository-mapping.json").read_text())
     return result
 
 
-def main() -> None:
+def main() -> None:  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TODO.md
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("backup", "restore-copy"))
     parser.add_argument("id", type=uuid.UUID, nargs="?")

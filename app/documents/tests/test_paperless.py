@@ -10,7 +10,7 @@ import requests
 from documents.paperless import Client, PaperlessError
 
 
-def response(data, status=200):
+def response(data: object, status: int = 200) -> requests.Response:
     reply = requests.Response()
     reply.status_code = status
     reply._content = data if isinstance(data, bytes) else json.dumps(data).encode()

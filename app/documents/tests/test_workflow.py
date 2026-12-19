@@ -1,5 +1,5 @@
 import json
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pymupdf
 import pytest
@@ -13,6 +13,7 @@ from django.urls import reverse
 from documents.management.commands.suggest_synthetic import model_result
 from documents.models import Document, Projection, Source, Upload
 from documents.processing import process_one, snapshot
+from documents.tests._types import ClientResponse
 
 FIXTURES = settings.BASE_DIR.parent / "phase1" / "fixtures"
 
@@ -33,11 +34,11 @@ class Workflow(TestCase):
         self.source = Source.objects.get()
         self.order = self.source.documents.get(pages=[1, 2, 3])
 
-    def upload(self, *packets) -> None:
+    def upload(self, *packets: bytes) -> None:
         files = [SimpleUploadedFile(f"{i}.pdf", data, "application/pdf") for i, data in enumerate(packets)]
         self.assertRedirects(self.client.post("/intake/", {"pdf": files}), "/intake/")
 
-    def edit(self, doc, action, **kwargs):
+    def edit(self, doc: Document, action: str, **kwargs: str) -> ClientResponse:
         form = {
             "revision": doc.revision,
             "source_revision": doc.source.revision,
@@ -67,7 +68,7 @@ class Workflow(TestCase):
         assert Source.objects.get(pk=failed.pk).state == "Failed"
         assert Document.objects.count() == 10
         response = self.client.get(reverse("original", args=[self.source.pk]))
-        assert b"".join(response.streaming_content) == self.data
+        assert response.getvalue() == self.data
 
     def test_review_rerun_stale_edits_and_link_replacement(self) -> None:
         doc = self.order
@@ -81,6 +82,7 @@ class Workflow(TestCase):
         assert "verify amount" in doc.issues[0]
         self.edit(doc, "rerun", doc_type="Invoice")
         doc.refresh_from_db()
+        assert doc.candidate is not None
         assert doc.candidate["doc_type"] == "Invoice"
         assert doc.doc_type == "Purchase Order"
         assert snapshot(doc)["rows"] == rows
@@ -93,7 +95,9 @@ class Workflow(TestCase):
         self.edit(doc, "approve", rows=json.dumps(rows), note="Corrected against original")
         doc.refresh_from_db()
         assert doc.state == "Indexed"
-        assert doc.event_set.get(action="save").before["rows"][0]["UNIT_PRICE"] == "1.2345"
+        saved = doc.event_set.get(action="save").before
+        assert saved is not None
+        assert saved["rows"][0]["UNIT_PRICE"] == "1.2345"
         assert doc.runs.count() == 2
 
     def test_no_waiver_for_empty_rows_or_missing_fields(self) -> None:
@@ -106,7 +110,7 @@ class Workflow(TestCase):
 
     def test_rerun_requires_explicit_row_correspondence(self) -> None:
         doc = self.order
-        first = str(doc.lines.first().pk)
+        first = str(doc.lines.all()[0].pk)
         self.edit(doc, "rerun")
         doc.refresh_from_db()
         self.edit(doc, "accept", correspondence=json.dumps([first, first]))
@@ -116,11 +120,14 @@ class Workflow(TestCase):
         doc.refresh_from_db()
         assert doc.candidate is not None
         self.edit(
-            doc, "accept", correspondence=json.dumps([first, None]), deleted=json.dumps([str(doc.lines.last().pk)])
+            doc,
+            "accept",
+            correspondence=json.dumps([first, None]),
+            deleted=json.dumps([str(doc.lines.all().reverse()[0].pk)]),
         )
         doc.refresh_from_db()
         assert doc.candidate is None
-        assert str(doc.lines.first().pk) == first
+        assert str(doc.lines.all()[0].pk) == first
         assert "id" not in doc.runs.latest("created_at").result["rows"][0]
 
     def test_regroup_requires_complete_coverage_and_retires_superseded_links(self) -> None:
@@ -133,7 +140,7 @@ class Workflow(TestCase):
         assert self.source.documents.filter(active=True).count() == 9
         assert self.client.get(reverse("review", args=[self.order.pk])).status_code == 404
         self.assertNotContains(self.client.get("/"), str(self.order.pk))
-        assert self.source.documents.get(pages=[2, 1]).lines.first().page == 2
+        assert self.source.documents.get(pages=[2, 1]).lines.all()[0].page == 2
         conflict = self.client.post(
             reverse("review", args=[self.order.pk]), {"action": "save"}, HTTP_ACCEPT="application/json"
         )
@@ -143,7 +150,7 @@ class Workflow(TestCase):
         assert latest["retired"][0]["id"] == str(self.order.pk)
         assert latest["history"][0]["note"] == "Split"
         response = self.client.get(conflict.json()["url"], {"pdf": "group"})
-        with pymupdf.open(stream=b"".join(response.streaming_content), filetype="pdf") as pdf:
+        with pymupdf.open(stream=response.getvalue(), filetype="pdf") as pdf:
             assert pdf.page_count == 2
             assert "source page 2" in pdf[0].get_text()
             assert "source page 1" in pdf[1].get_text()
@@ -190,7 +197,7 @@ class Workflow(TestCase):
         assert self.client.post("/intake/").status_code == 403
 
     @patch("documents.management.commands.suggest_synthetic.requests.post")
-    def test_model_does_not_accept_modified_or_unknown_pdf(self, post) -> None:
+    def test_model_does_not_accept_modified_or_unknown_pdf(self, post: Mock) -> None:
         with pytest.raises(CommandError):
             model_result(self.data + b"changes", [1])
         post.assert_not_called()

@@ -10,7 +10,9 @@ import json
 import secrets
 import subprocess
 import time
+from http import HTTPStatus
 from pathlib import Path
+from typing import Any
 
 import pymupdf
 import requests
@@ -24,10 +26,11 @@ ENV = LOCAL / "repository.env"
 TOKEN = LOCAL / "repository.token"
 URL = "http://127.0.0.1:58081"
 PROJECT = "document-lab-repository"
+SUPPLIER_A_GROUPS = 8
 SUPPLIER_A = "83210732a35022f5f5b3b05e29a94a89109951b83a3271855ee9b0eda5a4577b"
 
 
-def compose(*args):
+def compose(*args: str) -> str:
     return subprocess.run(
         ["docker", "compose", "-p", PROJECT, "-f", "compose.repository.yaml", "--env-file", str(ENV), *args],
         cwd=ROOT,
@@ -37,7 +40,7 @@ def compose(*args):
     ).stdout.strip()
 
 
-def start():
+def start() -> Client:
     LOCAL.mkdir(exist_ok=True)
     if not ENV.exists():
         with ENV.open("x", encoding="ascii") as stream:
@@ -52,7 +55,7 @@ def start():
         for _ in range(90):
             try:
                 reply = session.get(URL + "/", timeout=3, allow_redirects=False)
-                if reply.status_code in (200, 302):
+                if reply.status_code in (HTTPStatus.OK, HTTPStatus.FOUND):
                     break
             except requests.RequestException:
                 pass
@@ -68,14 +71,14 @@ def start():
             json={"username": "labadmin", "password": config["REPOSITORY_PASSWORD"]},
         )
         response.raise_for_status()
-        token = response.json()["token"]
+        token: str = response.json()["token"]
         with TOKEN.open("x", encoding="ascii") as stream:
             stream.write(token)
         return Client(URL, token)
 
 
-def provision(client):
-    def ensure(path, names, key="name", **extra):
+def provision(client: Client) -> tuple[dict[str, Any], int]:
+    def ensure(path: str, names: tuple[str, ...], key: str = "name", **extra: str | bool) -> dict[str, int]:
         page = client._json("GET", path, params={"page_size": 100})
         if page["next"]:
             raise RuntimeError("Unexpected repository inventory")
@@ -86,7 +89,7 @@ def provision(client):
                 index[name] = record["id"]
         return {name: index[name] for name in names}
 
-    mapping = {
+    mapping: dict[str, Any] = {
         "types": ensure(
             "document_types/",
             (
@@ -120,12 +123,12 @@ def provision(client):
     return mapping, operator
 
 
-def check(condition, stage) -> None:
+def check(condition: object, stage: str) -> None:
     if not condition:
         raise RuntimeError(f"Repository check failed: {stage}")
 
 
-def ingest(client, pdf, name):
+def ingest(client: Client, pdf: bytes, name: str) -> int:
     # A lost POST response requires manual reconciliation, not another upload.
     marker = LOCAL / f"{name}.task"
     if not marker.exists():
@@ -136,19 +139,20 @@ def ingest(client, pdf, name):
     for _ in range(90):
         result = client.task(task_id)
         if result["status"] == "success":
-            return result["document_id"]
+            document_id: int = result["document_id"]
+            return document_id
         check(result["status"] == "pending", result["error"])
         time.sleep(2)
     raise RuntimeError("Task pending; rerun smoke to reconcile")
 
 
-def smoke(client, mapping, operator) -> None:
+def smoke(client: Client, mapping: dict[str, Any], operator: int) -> None:
     data = (ROOT.parent / "phase1" / "fixtures" / "supplier-a.pdf").read_bytes()
     check(hashlib.sha256(data).hexdigest() == SUPPLIER_A, "synthetic fixture digest")
     pages = analyze(data)
     groups = propose(pages)
-    check(len(groups) == 8, "synthetic group count")
-    document_ids = set()
+    check(len(groups) == SUPPLIER_A_GROUPS, "synthetic group count")
+    document_ids: set[int] = set()
     for index, group in enumerate(groups, start=1):
         values = extract(pages, group)
         check(not values["issues"], "synthetic extraction")
@@ -156,7 +160,7 @@ def smoke(client, mapping, operator) -> None:
         with pymupdf.open(stream=data, filetype="pdf") as source, pymupdf.open() as out:
             for number in group:
                 out.insert_pdf(source, from_page=number - 1, to_page=number - 1)
-            pdf = out.tobytes(garbage=4, no_new_id=True)
+            pdf: bytes = out.tobytes(garbage=4, no_new_id=True)
         pk = ingest(client, pdf, f"supplier-a-{index}")
         document_ids.add(pk)
         check(client.original(pk) == pdf, "byte-identical original")

@@ -1,4 +1,5 @@
 from io import StringIO
+from typing import Any
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -70,14 +71,15 @@ class SyncTests(TestCase):
             call_command("backfill_lab", apply=True)
 
     def test_disabled_invalid_and_unsafe_configuration(self) -> None:
-        for override in [
+        overrides: list[dict[str, Any]] = [
             {"LAB_REPOSITORY_URL": ""},
             {"LAB_REPOSITORY_URL": "https://example.invalid:8080"},
             {"LAB_REPOSITORY_URL": "http://127.0.0.1:8000@example.invalid:8000"},
             {"LAB_REPOSITORY_TOKEN": ""},
             {"LAB_MAPPING": {}},
             {"LAB_MAPPING": {**MAPPING, "fields": {"PO_NUMBER": 12}}},
-        ]:
+        ]
+        for override in overrides:
             with self.subTest(override=override), self.settings(**override), pytest.raises(CommandError):
                 self.step()
         self.factory.assert_not_called()

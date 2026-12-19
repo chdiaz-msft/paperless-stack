@@ -31,8 +31,8 @@ class BrowserTests(StaticLiveServerTestCase):
         viewer.user_permissions.add(
             Permission.objects.get(content_type__app_label="documents", codename="view_document")
         )
-        with subprocess.Popen(
-            ["node", "browser.cjs", self.live_server_url],
+        with subprocess.Popen(  # noqa: S603 -- opt-in (LAB_BROWSER=1) e2e test runs the local driver
+            ["node", "browser.cjs", self.live_server_url],  # noqa: S607 -- node from the developer PATH
             cwd=settings.BASE_DIR,
             env={**os.environ, "LAB_BROWSER_PASSWORD": password},
             stdin=subprocess.PIPE,
@@ -40,6 +40,7 @@ class BrowserTests(StaticLiveServerTestCase):
             text=True,
         ) as browser:
             try:
+                assert browser.stdout is not None
                 assert browser.stdout.readline().strip() == "uploaded"
                 call_command("worker", once=True)
                 Source.objects.get(filename="exceptions.pdf").viewers.add(viewer)
@@ -48,7 +49,9 @@ class BrowserTests(StaticLiveServerTestCase):
                 corrected = Source.objects.get(filename="exceptions.pdf").documents.get(active=True, pages=[1])
                 assert corrected.state == "Indexed"
                 assert corrected.links.get(reviewed=True).key == "000345-A"
-                assert corrected.event_set.get(action="approve").before["headers"]["PO_NUMBER"] == []
+                approved = corrected.event_set.get(action="approve").before
+                assert approved is not None
+                assert approved["headers"]["PO_NUMBER"] == []
             finally:
                 if browser.poll() is None:
                     browser.kill()

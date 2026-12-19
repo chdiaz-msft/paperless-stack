@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+from typing import Any
 
 from django.contrib.auth.models import Permission, User
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import transaction
+from typing_extensions import override
 
 from documents import extraction
 from documents.models import Batch, Document, Event, Source, Upload
@@ -17,7 +19,8 @@ from documents.sync import _configuration, _derived
 class Command(BaseCommand):
     help = "Preview or resume a local-only import of the synthetic Paperless repository."
 
-    def add_arguments(self, parser) -> None:
+    @override
+    def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("--apply", action="store_true")
         parser.add_argument(
             "--accept-mixed",
@@ -27,13 +30,16 @@ class Command(BaseCommand):
             help="Accept an exact mixed-record page grouping printed by preview.",
         )
 
-    def handle(self, *args, **options) -> None:
+    @override
+    def handle(self, *args: Any, **options: Any) -> None:
         try:
             self.import_records(options["apply"], options["accept_mixed"])
         except PaperlessError as exc:
             raise CommandError(f"Repository inventory failed: {exc}") from None
 
-    def import_records(self, apply, accepted) -> None:
+    def import_records(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TODO.md
+        self, apply: bool, accepted: list[str]
+    ) -> None:
         client, _ = _configuration()
         operator = "laboperator"
         user = User.objects.filter(username=operator).first()

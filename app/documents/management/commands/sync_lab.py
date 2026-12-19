@@ -1,18 +1,21 @@
 import time
+from typing import Any
 from uuid import UUID
 
 from django.core.exceptions import ImproperlyConfigured
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import OperationalError, close_old_connections
+from typing_extensions import override
 
-from ...models import Projection
-from ...sync import BlockedError, _configuration, recover, sync_once
+from documents.models import Projection
+from documents.sync import BlockedError, _configuration, recover, sync_once
 
 
 class Command(BaseCommand):
     help = "Advance each pending isolated Paperless projection once."
 
-    def add_arguments(self, parser) -> None:
+    @override
+    def add_arguments(self, parser: CommandParser) -> None:
         mode = parser.add_mutually_exclusive_group()
         mode.add_argument("--retry", type=UUID, help="Reconcile only this failed or interrupted projection UUID.")
         mode.add_argument("--watch", action="store_true", help="Poll pending projections every five seconds.")
@@ -20,7 +23,10 @@ class Command(BaseCommand):
             "--task-id", type=UUID, help="Supply a missing, completed Paperless task UUID with --retry."
         )
 
-    def handle(self, *args, **options) -> None:
+    @override
+    def handle(  # noqa: C901 -- pre-existing; see GUARDRAILS_TODO.md
+        self, *args: Any, **options: Any
+    ) -> None:
         task_id = options["task_id"]
         if task_id and not options["retry"]:
             raise CommandError("--task-id requires --retry.")
@@ -31,7 +37,7 @@ class Command(BaseCommand):
                     raise CommandError(job.error)
                 self.stdout.write(f"{job.pk}: {job.state}")
                 return
-            reported = set()
+            reported: set[tuple[UUID, str, str]] = set()
             while True:
                 try:
                     if options["watch"]:

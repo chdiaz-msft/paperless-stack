@@ -1,5 +1,6 @@
 import json
 from decimal import Decimal
+from typing import Any
 
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
@@ -41,7 +42,9 @@ class StructuredRows(TestCase):
         self.url = reverse("review", args=[self.doc.pk])
         self.rows = snapshot(self.doc)["rows"]
 
-    def post(self, action, rows=None, status=200, **values):
+    def post(
+        self, action: str, rows: list[Any] | None = None, status: int = 200, **values: str | int
+    ) -> dict[str, Any]:
         form = {
             "action": action,
             "revision": self.doc.revision,
@@ -55,11 +58,11 @@ class StructuredRows(TestCase):
         response = self.client.post(self.url, form, HTTP_ACCEPT="application/json")
         assert response.status_code == status, response.content[:300]
         self.doc.refresh_from_db()
-        if status == 200:
-            return response.json()
+        payload: dict[str, Any] = response.json() if status == 200 else {}
+        return payload
 
     def test_decimal_evidence_charges_and_override(self) -> None:
-        line = self.doc.lines.first()
+        line = self.doc.lines.all()[0]
         assert self.doc.issues == []
         assert line.pages == [1, 2]
         assert line.evidence["fields"]["DESCRIPTION"] == [1, 2]
@@ -76,6 +79,7 @@ class StructuredRows(TestCase):
         assert detail["overrides"] == ["DESCRIPTION"]
         assert "DESCRIPTION" not in detail["evidence"]["fields"]
         assert detail["confidence"]["UNIT_PRICE"] is None
+        assert line.run is not None
         assert line.run.result["rows"][0]["DESCRIPTION"] == "Large carton"
 
     def test_invalid_decimal_receipt_and_lineage_roll_back(self) -> None:
@@ -137,6 +141,7 @@ class StructuredRows(TestCase):
         result["row_evidence"].pop(0)
         self.doc.candidate = store_run(self.doc, result)
         self.doc.save()
+        assert self.doc.candidate is not None
         assert "Page 1: incomplete line item coverage." in self.doc.candidate["issues"]
         self.post(
             "accept",

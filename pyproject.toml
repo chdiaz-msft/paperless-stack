@@ -87,6 +87,11 @@ known-first-party = ["documents", "poc", "recovery"]
 "app/**/tests/**/*.py" = ["S101", "S105", "S106", "PLR2004"]
 # - Django generates migrations; their style is not hand-maintained.
 "app/**/migrations/*.py" = ["E501", "RUF012"]
+# Debt (GUARDRAILS_TODO.md): operator CLIs shell out to docker/psql/icacls and
+# report on stdout. Remove once they resolve executables and use logging/stdout.
+"app/recovery.py" = ["S603", "S607", "T201"]
+"app/setup_repository.py" = ["S603", "S607", "T201"]
+"app/documents/management/commands/lab_accounts.py" = ["S603", "S607"]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]

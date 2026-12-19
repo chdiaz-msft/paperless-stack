@@ -1,7 +1,9 @@
 import time
+from typing import Any
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import DatabaseError, close_old_connections
+from typing_extensions import override
 
 from documents.processing import process_one
 
@@ -9,10 +11,12 @@ from documents.processing import process_one
 class Command(BaseCommand):
     help = "Process queued local PDFs; --once drains currently available work."
 
-    def add_arguments(self, parser) -> None:
+    @override
+    def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("--once", action="store_true")
 
-    def handle(self, *args, **options) -> None:
+    @override
+    def handle(self, *args: Any, **options: Any) -> None:
         while True:
             close_old_connections()
             try:

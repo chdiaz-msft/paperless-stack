@@ -1,6 +1,6 @@
 import hashlib
 import io
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from django.conf import settings
@@ -73,7 +73,7 @@ class LabAccounts(TestCase):
 
     @override_settings(LAB_REPOSITORY_URL="http://127.0.0.1:58081", LAB_MAPPING={"operators": {"laboperator": 7}})
     @patch("documents.access.Client")
-    def test_repository_mapping_and_sibling_grants_are_required(self, adapter) -> None:
+    def test_repository_mapping_and_sibling_grants_are_required(self, adapter: Mock) -> None:
         mapped = User.objects.create_user("laboperator")
         call_command("lab_accounts", stdout=io.StringIO())
         self.source.owner = mapped
@@ -82,7 +82,7 @@ class LabAccounts(TestCase):
         client = adapter.return_value
         identity = {"username": "laboperator", "is_active": True, "id": 7}
         client._json.return_value = identity
-        client.allowed.side_effect = lambda pk, username, change=False: not change
+        client.allowed.side_effect = lambda _pk, _username, change=False: not change
         assert list(visible(mapped)) == [self.doc]
         assert not editable(self.doc, mapped)
         client.allowed.side_effect = None

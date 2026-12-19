@@ -2,13 +2,16 @@
 
 import hashlib
 import json
+from http import HTTPStatus
+from typing import Any
 from urllib.parse import urlsplit
 
 import requests
 from django.conf import settings
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import transaction
 from dotenv import dotenv_values
+from typing_extensions import override
 
 from documents.extraction import REQUIRED, analyze
 from documents.models import Document, Event, Run, Source
@@ -21,15 +24,15 @@ SYNTHETIC = {
 VERSION = "synthetic-comparison-v3"
 
 
-def schema(fields):
+def schema(fields: dict[str, Any]) -> dict[str, Any]:
     return {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
 
 
-def response_format(pages):
+def response_format(pages: list[int]) -> dict[str, Any]:
     scalar = {"type": ["string", "null"]}
     variants = []
     for kind, fields in REQUIRED.items():
-        headers = {key: scalar for key in fields}
+        headers: dict[str, Any] = {key: scalar for key in fields}
         headers["PO_NUMBER"] = {"type": "array", "items": {"type": "string"}}
         variants.append(schema({"doc_type": {"type": "string", "enum": [kind]}, "headers": schema(headers)}))
     row = schema({"page": {"type": "integer", "enum": pages}, **{key: scalar for key in ROW_FIELDS}})
@@ -43,7 +46,7 @@ def response_format(pages):
     }
 
 
-def model_result(data, pages):
+def model_result(data: bytes, pages: list[int]) -> tuple[dict[str, Any], str]:
     if hashlib.sha256(data).hexdigest() not in SYNTHETIC:
         raise CommandError("Only the two original synthetic supplier packets are permitted.")
     config = dotenv_values(settings.BASE_DIR.parent / "paperless-gpt" / ".env")
@@ -89,7 +92,7 @@ def model_result(data, pages):
             timeout=(5, 90),
             allow_redirects=False,
         )
-        if response.status_code != 200:
+        if response.status_code != HTTPStatus.OK:
             raise CommandError(f"Model HTTP {response.status_code}. No values changed.")
         body = response.json()
         (choice,) = body["choices"]
@@ -124,10 +127,12 @@ def model_result(data, pages):
 class Command(BaseCommand):
     help = "Propose model values for one allowlisted synthetic document, without publishing."
 
-    def add_arguments(self, parser) -> None:
+    @override
+    def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("document_id", type=str)
 
-    def handle(self, *args, **options) -> None:
+    @override
+    def handle(self, *args: Any, **options: Any) -> None:
         doc = Document.objects.get(pk=options["document_id"], active=True)
         if doc.candidate or doc.paperless_id or doc.sync_state != "Local only" or "ambiguous_boundary" in doc.issues:
             raise CommandError("Use an unlinked local document without a pending proposal.")

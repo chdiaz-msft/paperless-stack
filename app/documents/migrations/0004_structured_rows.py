@@ -5,9 +5,11 @@ from decimal import Decimal
 
 import django.db.models.deletion
 from django.db import migrations, models
+from django.db.backends.base.schema import BaseDatabaseSchemaEditor
+from django.db.migrations.state import StateApps
 
 
-def populate_typed_cells(apps, schema_editor) -> None:
+def populate_typed_cells(apps: StateApps, schema_editor: BaseDatabaseSchemaEditor) -> None:
     Line = apps.get_model("documents", "Line")
     numeric = [field.name for field in Line._meta.fields if isinstance(field, models.DecimalField)]
     for line in Line.objects.using(schema_editor.connection.alias).select_related("document").iterator():

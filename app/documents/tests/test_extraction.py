@@ -1,17 +1,17 @@
 import json
 from pathlib import Path
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pymupdf
 import pytest
 
-from documents.extraction import analyze, extract, propose
+from documents.extraction import InvalidPDFError, Page, analyze, extract, propose
 
 FIXTURES = Path(__file__).resolve().parents[3] / "phase1" / "fixtures"
 
 
-def fixture(name):
+def fixture(name: str) -> list[Page]:
     return analyze((FIXTURES / name).read_bytes())
 
 
@@ -35,7 +35,7 @@ class ExtractionTests(TestCase):
                             value = []
                         assert doc["headers"].get(key) == value, key
                     assert len(doc["rows"]) == len(expected["rows"])
-                    for row, want in zip(doc["rows"], expected["rows"]):
+                    for row, want in zip(doc["rows"], expected["rows"], strict=True):
                         assert row["page"] in want["pages"]
                         for key, cell in want["cells"].items():
                             assert row.get(key.upper()) == cell["value"], key
@@ -71,8 +71,8 @@ class ExtractionTests(TestCase):
         assert invoice["rows"][1]["INVOICED_QUANTITY"] == "3"
         assert invoice["rows"][1]["ORDERED_QUANTITY"] is None
 
-    @patch("documents.extraction._offline_ocr", return_value="")
-    def test_alternate_layout_without_ocr_does_not_guess_scanned_rows(self, _ocr) -> None:
+    @patch("documents.extraction._offline_ocr", new=Mock(return_value=""))
+    def test_alternate_layout_without_ocr_does_not_guess_scanned_rows(self) -> None:
         pages = fixture("supplier-b.pdf")
         assert propose(pages) == [[1], [2], [3], [4]]
         assert "image_only" in pages[2]["issues"]
@@ -145,7 +145,7 @@ class ExtractionTests(TestCase):
         pages = fixture("supplier-a.pdf")
         invoice = pages[4]
         damaged = invoice["text"].replace("1.2345", "1.2?45")
-        packet = [pages[7], invoice, {"text": damaged, "issues": []}, pages[5]]
+        packet: list[Page] = [pages[7], invoice, {"text": damaged, "issues": []}, pages[5]]
         assert propose(packet) == [[1], [2, 3], [4]]
         result = extract(packet, [2, 3])
         assert "uncertain_row" in result["issues"]
@@ -153,7 +153,7 @@ class ExtractionTests(TestCase):
         assert result["rows"][2]["UNIT_PRICE"] is None
 
     def test_unusable_pdfs_fail_explicitly(self) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(InvalidPDFError, match="Unreadable PDF"):
             analyze(b"not a PDF")
         with pymupdf.open() as pdf:
             pdf.new_page()

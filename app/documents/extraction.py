@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, TypeAlias, TypedDict
+from typing import Any, NotRequired, TypeAlias, TypedDict
 
 import pymupdf
 
@@ -74,8 +74,8 @@ class Page(TypedDict):
 
     text: str
     issues: list[str]
-    rotation: int | None
-    method: str
+    rotation: NotRequired[int | None]
+    method: NotRequired[str]
 
 
 class TableContext(TypedDict):
