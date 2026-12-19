@@ -5,12 +5,14 @@ description = "Loopback document review lab (Django) for the paperless stack"
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "django>=5.2,<5.3",
+    "django-stubs-ext>=5.2,<5.3",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
     "pymupdf>=1.28.2",
     "python-dotenv>=1.2.4",
     "requests>=2.34.2",
+    "typing-extensions>=4.12",
 ]
 
 [project.optional-dependencies]
@@ -29,7 +31,6 @@ dev = [
     "deptry>=0.23",
     "django-migration-linter>=5.2",
     "django-stubs[compatible-mypy]>=5.2,<5.3",
-    "django-stubs-ext>=5.2,<5.3",
     "django-upgrade>=1.25",
     "django-zeal>=2.0",
     "djlint>=1.36",
@@ -96,6 +97,13 @@ files = ["app"]
 explicit_package_bases = true
 plugins = ["mypy_django_plugin.main", "pydantic.mypy"]
 enable_error_code = ["ignore-without-code"]
+# pymupdf ships partially annotated functions; calls into it are not our debt.
+untyped_calls_exclude = ["pymupdf"]
+
+[[tool.mypy.overrides]]
+# Optional Windows-only OCR extra (`--extra ocr`); absent on Linux CI.
+module = ["winrt.*"]
+ignore_missing_imports = true
 
 [tool.django-stubs]
 django_settings_module = "poc.settings.test"

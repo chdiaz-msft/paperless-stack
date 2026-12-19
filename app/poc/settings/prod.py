@@ -4,7 +4,7 @@ from poc.settings.base import *  # noqa: F403 -- settings modules extend the sha
 from poc.settings.base import receiver_names
 from poc.settings.config import ProductionConfig, ProductionDatabaseConfig
 
-_config = ProductionConfig()  # type: ignore[call-arg]  # values come from the environment
+_config = ProductionConfig()
 
 DEBUG = False
 SECRET_KEY = _config.secret_key.get_secret_value()

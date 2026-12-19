@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import Any, TypeAlias, TypedDict
 
 import pymupdf
 
@@ -49,6 +49,10 @@ _ADJUSTMENTS = {"TAX", "FREIGHT", "CHARGES", "ROUNDING"}
 _DESCRIPTION_CONTINUED = re.compile(r"^description continued:\s*(.+)$", re.I)
 _PDF_ERRORS = (RuntimeError, ValueError, pymupdf.mupdf.FzErrorBase)
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
+MAX_PAGES = 200
+MAX_OCR_PIXELS = 4_000_000
+MAX_FIELD_LENGTH = 1000
+TABLE_COLUMNS = 8
 PLACEHOLDERS = {
     "IN BODY",
     "N/A",
@@ -63,6 +67,25 @@ PLACEHOLDERS = {
     "SEE BODY",
     "NOT APPLICABLE",
 }
+
+
+class Page(TypedDict):
+    """One analyzed source page, as stored in `Source.analysis`."""
+
+    text: str
+    issues: list[str]
+    rotation: int | None
+    method: str
+
+
+class TableContext(TypedDict):
+    minimum: dict[str, int]
+    adjustments: dict[str, dict[str, str | int]]
+    issues: list[str]
+    currency: str | None
+
+
+Row: TypeAlias = dict[str, str | int | None]
 
 
 def placeholder(value: str) -> bool:
@@ -87,10 +110,13 @@ def canonical_type(value: str) -> str:
 def _offline_ocr(page: pymupdf.Page) -> str:
     """Use only the locally installed Windows English language capability."""
     try:
-        from winrt.windows.globalization import Language
-        from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
-        from winrt.windows.media.ocr import OcrEngine
-        from winrt.windows.storage.streams import Buffer
+        from winrt.windows.globalization import Language  # noqa: PLC0415 -- optional Windows-only extra
+        from winrt.windows.graphics.imaging import (  # noqa: PLC0415 -- optional Windows-only extra
+            BitmapPixelFormat,
+            SoftwareBitmap,
+        )
+        from winrt.windows.media.ocr import OcrEngine  # noqa: PLC0415 -- optional Windows-only extra
+        from winrt.windows.storage.streams import Buffer  # noqa: PLC0415 -- optional Windows-only extra
     except ImportError:
         return ""
     engine = OcrEngine.try_create_from_language(Language("en-US"))
@@ -107,10 +133,13 @@ def _offline_ocr(page: pymupdf.Page) -> str:
     memoryview(buffer)[:] = pixels.samples_mv
     with SoftwareBitmap.create_copy_from_buffer(buffer, BitmapPixelFormat.GRAY8, pixels.width, pixels.height) as bitmap:
         result = engine.recognize_async(bitmap).get()
-        return "\n".join(line.text for line in result.lines).strip()
+        text: str = "\n".join(line.text for line in result.lines).strip()
+        return text
 
 
-def _verified_continuation(page: pymupdf.Page, text: str) -> str:
+def _verified_continuation(  # noqa: C901, PLR0911, PLR0912 -- pre-existing; see GUARDRAILS_TODO.md
+    page: pymupdf.Page, text: str
+) -> str:
     """Resolve tightly spaced OCR cells only on an exact synthetic raster match.
 
     Windows OCR often merges pipes and digits. Use the previous printed invoice
@@ -130,7 +159,7 @@ def _verified_continuation(page: pymupdf.Page, text: str) -> str:
         return ""
     xref, _, width, height = images[0][:4]
     if (
-        width * height > 4_000_000
+        width * height > MAX_OCR_PIXELS
         or page.get_drawings()
         or [rect.irect for rect in page.get_image_rects(xref)] != [page.rect.irect]
     ):
@@ -163,7 +192,7 @@ def _verified_continuation(page: pymupdf.Page, text: str) -> str:
     with pymupdf.open() as candidate:
         layout = candidate.new_page(width=previous.rect.width, height=previous.rect.height)
         layout.set_rotation(90)
-        for span, value in zip(spans[start:], lines[start:]):
+        for span, value in zip(spans[start:], lines[start:], strict=True):
             if span["font"] != "Helvetica":
                 return ""
             layout.insert_text(span["origin"], value, fontsize=span["size"], fontname=span["font"])
@@ -187,32 +216,32 @@ def _verified_continuation(page: pymupdf.Page, text: str) -> str:
     return "\n".join(lines[start:])
 
 
-class InvalidPDF(ValueError):
+class InvalidPDFError(ValueError):
     """An input problem with a message safe to display to the uploader."""
 
 
-def analyze(data: bytes) -> list[dict[str, str | list[str] | int]]:
+def analyze(data: bytes) -> list[Page]:  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TODO.md
     """Preserve page positions even where embedded text cannot be read."""
     try:
         pdf = pymupdf.open(stream=data, filetype="pdf")
     except _PDF_ERRORS as error:
-        raise InvalidPDF("Unreadable PDF") from error
-    pages = []
+        raise InvalidPDFError("Unreadable PDF") from error
+    pages: list[Page] = []
     with pdf:
-        if pdf.needs_pass or pdf.is_encrypted or pdf.metadata.get("encryption"):
-            raise InvalidPDF("Encrypted PDF")
+        if pdf.needs_pass or pdf.is_encrypted or (pdf.metadata or {}).get("encryption"):
+            raise InvalidPDFError("Encrypted PDF")
         if not pdf.is_pdf or not pdf.page_count:
-            raise InvalidPDF("Expected a nonempty PDF")
-        if pdf.page_count > 200:
-            raise InvalidPDF("PDF exceeds 200 pages")
+            raise InvalidPDFError("Expected a nonempty PDF")
+        if pdf.page_count > MAX_PAGES:
+            raise InvalidPDFError(f"PDF exceeds {MAX_PAGES} pages")
         for index in range(pdf.page_count):
-            issues = []
-            rotation = None
+            issues: list[str] = []
+            rotation: int | None = None
             method = "embedded"
             try:
                 page = pdf[index]
                 rotation = page.rotation
-                text = page.get_text().strip()
+                text: str = page.get_text().strip()
                 if not text:
                     method = "none"
                     if page.get_images():
@@ -222,7 +251,7 @@ def analyze(data: bytes) -> list[dict[str, str | list[str] | int]]:
                             if text:
                                 method = "offline_ocr"
                                 if page.rect.width > page.rect.height:
-                                    rotation = (rotation + 90) % 360
+                                    rotation = (page.rotation + 90) % 360
                                 verified = _verified_continuation(page, text)
                                 if verified:
                                     text = verified
@@ -247,11 +276,11 @@ def analyze(data: bytes) -> list[dict[str, str | list[str] | int]]:
     return pages
 
 
-def _lines(page: dict[str, str | list[str] | int]) -> list[str | Any]:
+def _lines(page: Page) -> list[str]:
     return [line.strip() for line in page["text"].splitlines() if line.strip()]
 
 
-def _labels(lines: list[str | Any]) -> Iterator[tuple[str, str]]:
+def _labels(lines: list[str]) -> Iterator[tuple[str, str]]:
     for line in lines:
         key, sep, value = line.partition(":")
         if sep and value.strip():
@@ -259,7 +288,7 @@ def _labels(lines: list[str | Any]) -> Iterator[tuple[str, str]]:
             yield "PO_NUMBER" if key == "CUSTOMER PO" else key, value.strip()
 
 
-def _titles(lines: list[str | Any]) -> set[str]:
+def _titles(lines: list[str]) -> set[str]:
     return {_TITLES[line.casefold()] for line in lines if line.casefold() in _TITLES}
 
 
@@ -279,11 +308,11 @@ _ROW_ID = re.compile(r"^(\d{1,10})\s*\|([^|\n]+)\|([^|\n]+)\|", re.M)
 @dataclass
 class _Boundary:
     kind: str
-    labels: dict
+    labels: dict[str, str]
     position: int
     total: int
     continuation: bool
-    rows: list
+    rows: list[tuple[int, str, str]]
 
     def compatible(self, other: "_Boundary") -> bool:
         return (
@@ -293,10 +322,10 @@ class _Boundary:
             and (not other.total or not self.total or other.total == self.total)
         )
 
-    def repeated(self, other: "_Boundary") -> bool | None:
-        key = _IDENTITY.get(self.kind)
+    def repeated(self, other: "_Boundary") -> bool:
+        key = _IDENTITY.get(self.kind, "")
         value = self.labels.get(key, "")
-        return (
+        return bool(
             self.kind == other.kind
             and value.upper() not in PLACEHOLDERS
             and _IDENTIFIER.fullmatch(value)
@@ -304,12 +333,12 @@ class _Boundary:
         )
 
 
-def _ambiguous(page: dict[str, str | list[str] | int]) -> None:
+def _ambiguous(page: Page) -> None:
     if "ambiguous_boundary" not in page["issues"]:
         page["issues"].append("ambiguous_boundary")
 
 
-def _boundary(page: dict[str, str | list[str] | int]) -> _Boundary:
+def _boundary(page: Page) -> _Boundary:
     lines = _lines(page)
     titles = _titles(lines)
     labels = {k: v for k, v in _labels(lines) if k in _BOUNDARY_FIELDS}
@@ -339,10 +368,10 @@ def _boundary(page: dict[str, str | list[str] | int]) -> _Boundary:
     )
 
 
-def propose(pages: list[dict[str, str | list[str] | int]]) -> list[list[int]]:
+def propose(pages: list[Page]) -> list[list[int]]:
     """Join compatible adjacent pages, retaining uncertain boundaries for review."""
-    groups = []
-    parent = None
+    groups: list[list[int]] = []
+    parent: _Boundary | None = None
     for number, page in enumerate(pages, 1):
         current = _boundary(page)
         verified = "ocr_continuation_review" in page["issues"]
@@ -360,7 +389,7 @@ def propose(pages: list[dict[str, str | list[str] | int]]) -> list[list[int]]:
                     # Keep a possible repeat scan together as a blocked proposal,
                     # not a second set of independently extractable rows.
                     join = bool(current.rows and current.rows == parent.rows)
-        if join:
+        if join and parent:
             groups[-1].append(number)
             parent.labels.update(current.labels)
             parent.position = (parent.position or 1) + 1
@@ -380,7 +409,7 @@ def propose(pages: list[dict[str, str | list[str] | int]]) -> list[list[int]]:
     return groups
 
 
-def _po_numbers(value: str, issues: list[str | Any]) -> list[str | Any]:
+def _po_numbers(value: str, issues: list[str]) -> list[str]:
     numbers = [part.strip() for part in value.split(",")]
     if any(placeholder(item) for item in numbers):
         issues.append("placeholder_po")
@@ -394,11 +423,12 @@ def _po_numbers(value: str, issues: list[str | Any]) -> list[str | Any]:
     return list(dict.fromkeys(numbers))
 
 
-def table_context(
-    pages: list[dict[str, str | list[str] | int]], numbers: list[int]
-) -> dict[str, dict[str, int] | dict[str, dict[str, int | str]] | str | None]:
+def table_context(pages: list[Page], numbers: list[int]) -> TableContext:
     """Independently count printed slots, even when a response drops a damaged row."""
-    minimum, amounts, currencies, issues = {}, {}, set(), []
+    minimum: dict[str, int] = {}
+    amounts: dict[str, dict[str, str | int]] = {}
+    currencies: set[str] = set()
+    issues: list[str] = []
     for position, number in enumerate(numbers, 1):
         lines = _lines(pages[number - 1])
         marker = _PAGE.search("\n".join(lines))
@@ -430,9 +460,7 @@ def table_context(
     }
 
 
-def _rows(
-    lines: list[str | Any], number: int, kind: str, issues: list[str | Any]
-) -> Iterator[dict[str, str | None | int]]:
+def _rows(lines: list[str], number: int, kind: str, issues: list[str]) -> Iterator[Row]:
     quantity = "INVOICED_QUANTITY" if kind == "Invoice" else "ORDERED_QUANTITY"
     currency = next((value.split()[0] for key, value in _labels(lines) if key == "CURRENCY"), None)
     discount = None
@@ -447,10 +475,10 @@ def _rows(
         if index == description_index or ("|" not in line and (not discount or ":" in line)):
             continue
         parts = [part.strip() for part in line.split("|")]
-        if not discount or len(parts) != 8 or not parts[0].isdigit():
+        if not discount or len(parts) != TABLE_COLUMNS or not parts[0].isdigit():
             issues.append("uncertain_row")
             continue
-        row = dict.fromkeys(ROW_FIELDS)
+        row: Row = dict.fromkeys(ROW_FIELDS)
         row.update(
             page=number,
             LINE_NUMBER=parts[0],
@@ -476,8 +504,8 @@ def _rows(
         yield row
 
 
-def extract(
-    pages: list[dict[str, str | list[str] | int]], numbers: list[int], forced_type: str | None = None
+def extract(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TODO.md
+    pages: list[Page], numbers: list[int], forced_type: str | None = None
 ) -> dict[str, Any]:
     """Extract one proposed or corrected group, preserving the supplied page order."""
     numbers = list(numbers)
@@ -485,7 +513,7 @@ def extract(
         raise ValueError("Expected unique, 1-based source page numbers")
     selected = [(number, _lines(pages[number - 1])) for number in numbers]
     issues = [issue for number, _ in selected for issue in pages[number - 1]["issues"]]
-    titles = set()
+    titles: set[str] = set()
     for _, lines in selected:
         titles.update(_titles(lines))
     if forced_type is not None:
@@ -499,13 +527,13 @@ def extract(
 
     if not kind:
         issues.append("unknown_type")
-    headers = dict.fromkeys(("VENDOR_NAME", "DOC_DATE", *_FIELDS.get(kind, ())))
+    headers: dict[str, Any] = dict.fromkeys(("VENDOR_NAME", "DOC_DATE", *_FIELDS.get(kind, ())))
     headers.update(DOC_TYPE=kind or None, PO_NUMBER=[])
-    evidence = {}
-    observations = {}
-    rows = []
-    row_evidence = []
-    conflicts = set()
+    evidence: dict[str, int] = {}
+    observations: dict[str, list[dict[str, str | int]]] = {}
+    rows: list[Row] = []
+    row_evidence: list[dict[str, list[int]]] = []
+    conflicts: set[str] = set()
     for number, lines in selected:
         if kind in _titles(lines):
             evidence.setdefault("DOC_TYPE", number)
@@ -522,9 +550,10 @@ def extract(
             observations.setdefault(key, []).append({"page": number, "raw": value})
             if key in conflicts:
                 continue
+            parsed: str | list[str] = value
             if key == "PO_NUMBER":
-                value = _po_numbers(value, issues)
-                if not value:
+                parsed = _po_numbers(value, issues)
+                if not parsed:
                     conflicts.add(key)
                     continue
             elif placeholder(value):
@@ -534,7 +563,7 @@ def extract(
             elif (
                 (key == "DOC_DATE" and not valid_date(value))
                 or (key in {"DOC_ID", "BOL_NUMBER", "SHIPMENT_NO"} and not valid_identifier(value))
-                or len(value) > 1000
+                or len(value) > MAX_FIELD_LENGTH
             ):
                 issues.append(f"invalid_{key.lower()}")
                 conflicts.add(key)
@@ -543,11 +572,11 @@ def extract(
                 issues.append("invalid_total")
                 conflicts.add(key)
                 continue
-            if key in evidence and headers[key] != value:
+            if key in evidence and headers[key] != parsed:
                 issues.append("conflicting_po" if key == "PO_NUMBER" else f"conflicting_{key.lower()}")
                 conflicts.add(key)
                 continue
-            headers[key] = value
+            headers[key] = parsed
             evidence.setdefault(key, number)
         if kind in ("Invoice", "Purchase Order"):
             for index, line in enumerate(lines):
@@ -565,8 +594,8 @@ def extract(
     for key in conflicts:
         headers[key] = [] if key == "PO_NUMBER" else None
         evidence.pop(key, None)
-    for key, value in headers.items():
-        if not value and key != "DOC_TYPE":
+    for key, current in headers.items():
+        if not current and key != "DOC_TYPE":
             name = {"PO_NUMBER": "po", "DOC_DATE": "date", "VENDOR_NAME": "vendor"}.get(key, key.lower())
             issues.append(f"missing_required_{name}")
     return {

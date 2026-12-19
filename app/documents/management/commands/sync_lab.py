@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import OperationalError, close_old_connections
 
 from ...models import Projection
-from ...sync import Blocked, _configuration, recover, sync_once
+from ...sync import BlockedError, _configuration, recover, sync_once
 
 
 class Command(BaseCommand):
@@ -50,5 +50,5 @@ class Command(BaseCommand):
                 if not options["watch"]:
                     return
                 time.sleep(5)
-        except (ImproperlyConfigured, Blocked) as exc:
+        except (ImproperlyConfigured, BlockedError) as exc:
             raise CommandError(str(exc)) from None

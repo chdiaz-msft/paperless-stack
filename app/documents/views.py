@@ -1,13 +1,15 @@
 import hashlib
 import io
 import json
+from uuid import UUID
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
+from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError, transaction
 from django.db.models import Prefetch, Q
-from django.http import FileResponse, HttpResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, HttpResponseBase, JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -20,7 +22,7 @@ from .processing import (
     NUMERIC,
     ROW_FIELDS,
     ROW_TYPES,
-    StaleProposal,
+    StaleProposalError,
     apply_values,
     checked_proposal,
     eligibility,
@@ -32,24 +34,28 @@ from .processing import (
 )
 from .search import related
 from .sync import _derived
+from .types import AnyUser, AuthenticatedHttpRequest, JSONObject
+
+MAX_UPLOADS = 25
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
 
 @login_required
 @permission_required("documents.view_document", raise_exception=True)
 @require_http_methods(["GET", "POST"])
 @never_cache
-def intake(request):
+def intake(request: AuthenticatedHttpRequest) -> HttpResponseBase:
     if request.method == "POST":
         if not request.user.has_perm("documents.change_document"):
             raise PermissionDenied
         files = request.FILES.getlist("pdf")
-        if not 1 <= len(files) <= 25:
+        if not 1 <= len(files) <= MAX_UPLOADS:
             return HttpResponse("Choose 1 to 25 PDFs.", status=400)
         with transaction.atomic():
             batch = Batch.objects.create(owner=request.user)
             for file in files:
-                upload = Upload(batch=batch, filename=file.name)
-                if not file.size or file.size > 25 * 1024 * 1024:
+                upload = Upload(batch=batch, filename=file.name or "")
+                if not file.size or file.size > MAX_UPLOAD_BYTES:
                     upload.outcome = "Rejected: empty file or over 25 MiB"
                 else:
                     try:
@@ -85,10 +91,13 @@ def intake(request):
         .order_by("-created_at")
         .prefetch_related(Prefetch("uploads", queryset=uploads))
     )
+    # source_count/document_count are display-only attributes for intake.html;
+    # `current` is the Prefetch(to_attr=...) list above.
     for batch in batches:
-        unique = {item.source_id: item.source for item in batch.uploads.all() if item.source_id}
-        batch.source_count = len(unique)
-        batch.document_count = sum(len(source.current) for source in unique.values())
+        unique = {item.source_id: item.source for item in batch.uploads.all() if item.source is not None}
+        counts = [len(source.current) for source in unique.values()]  # type: ignore[attr-defined]  # Prefetch to_attr
+        batch.source_count = len(unique)  # type: ignore[attr-defined]  # template-only attribute
+        batch.document_count = sum(counts)  # type: ignore[attr-defined]  # template-only attribute
     return render(request, "intake.html", {"batches": batches})
 
 
@@ -96,7 +105,7 @@ def intake(request):
 @permission_required(("documents.view_document", "documents.change_document"), raise_exception=True)
 @require_POST
 @transaction.atomic
-def retry(request, pk):
+def retry(request: AuthenticatedHttpRequest, pk: UUID) -> HttpResponseBase:
     allowed = Source.objects.exclude(pk__in=restricted_sources(request.user))
     source = get_object_or_404(allowed.select_for_update(), pk=pk, owner=request.user, state="Failed")
     Event.objects.create(
@@ -113,13 +122,13 @@ def retry(request, pk):
 @login_required
 @require_GET
 @never_cache
-def original(request, pk):
+def original(request: AuthenticatedHttpRequest, pk: UUID) -> HttpResponseBase:
     allowed = sources(request.user).exclude(pk__in=restricted_sources(request.user))
     source = get_object_or_404(allowed, pk=pk)
     return FileResponse(io.BytesIO(bytes(source.data)), filename=source.filename, content_type="application/pdf")
 
 
-def retryable(doc, job):
+def retryable(doc: Document, job: Projection | None) -> bool:
     if (
         not job
         or job.state != "Failed"
@@ -145,7 +154,7 @@ def retryable(doc, job):
     )
 
 
-def payload(doc, user):
+def payload(doc: Document, user: AnyUser) -> JSONObject:
     history = doc.source.events.filter(Q(document=doc) | Q(document=None)).order_by("-created_at")
     current = snapshot(doc)
     job = Projection.objects.filter(document=doc, revision=doc.revision).first()
@@ -205,7 +214,9 @@ def payload(doc, user):
 
 
 @transaction.atomic
-def edit(doc, user, form):
+def edit(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TODO.md
+    doc: Document, user: User, form: QueryDict
+) -> Document:
     action = form.get("action")
     note = (form.get("note") or "").strip()
     selected = form.get("doc_type", "")
@@ -215,7 +226,7 @@ def edit(doc, user, form):
     before = snapshot(doc)
     if action == "retry_sync":
         job = Projection.objects.select_for_update().filter(document=doc, revision=doc.revision).first()
-        if not retryable(doc, job) or not eligibility(doc, before["rows"])["eligible"]:
+        if job is None or not retryable(doc, job) or not eligibility(doc, before["rows"])["eligible"]:
             raise ValueError("This sync cannot be retried. Check the current revision and reconcile the repository.")
         Event.objects.create(
             source=doc.source,
@@ -244,7 +255,7 @@ def edit(doc, user, form):
             raise ValueError("Finish publishing the current revision before rerunning extraction.")
         doc.candidate = run(doc, kind or None)
     elif action in ("accept", "discard") and doc.candidate:
-        if action == "accept":
+        if action == "accept" and proposal is not None:
             matches = json.loads(form.get("correspondence", "[]"))
             match_rows(proposal, matches, json.loads(form.get("deleted", "[]")), before["row_details"])
             apply_values(doc, proposal)
@@ -279,7 +290,8 @@ def edit(doc, user, form):
         after["submitted_headers"] = result["headers"]
     if action in ("save", "approve", "accept"):
         submitted = proposal if action == "accept" else result
-        after["row_changes"] = row_changes(before["rows"], submitted["rows"], after["rows"])
+        if submitted is not None:
+            after["row_changes"] = row_changes(before["rows"], submitted["rows"], after["rows"])
     Event.objects.create(
         source=doc.source, document=doc, actor=user.username, action=action, before=before, after=after
     )
@@ -289,7 +301,9 @@ def edit(doc, user, form):
 @login_required
 @require_http_methods(["GET", "POST"])
 @never_cache
-def review(request, pk):
+def review(  # noqa: C901, PLR0911, PLR0912 -- pre-existing; see GUARDRAILS_TODO.md
+    request: AuthenticatedHttpRequest, pk: UUID
+) -> HttpResponseBase:
     as_json = request.headers.get("Accept") == "application/json"
     if request.method == "GET":
         doc = get_object_or_404(visible(request.user).select_related("source").defer("source__data"), pk=pk)
@@ -315,12 +329,12 @@ def review(request, pk):
             if str(doc.revision) != request.POST.get("revision") or str(source.revision) != request.POST.get(
                 "source_revision"
             ):
-                raise StaleProposal(
+                raise StaleProposalError(
                     f"Another edit was saved. Current revision: {doc.revision}; "
                     f"source revision: {source.revision}. Refresh before continuing."
                 )
             target = edit(doc, request.user, request.POST)
-    except StaleProposal as error:
+    except StaleProposalError as error:
         if as_json:
             return JsonResponse({"error": str(error)}, status=409)
         return HttpResponse(str(error), status=409)

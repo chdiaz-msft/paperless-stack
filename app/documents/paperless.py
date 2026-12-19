@@ -3,11 +3,16 @@
 Never retry a submission automatically: a timeout can follow a successful ingest.
 """
 
+from collections.abc import Mapping
+from http import HTTPStatus
 from typing import Any
 from urllib.parse import urlsplit
 
 import requests
 from requests.models import Response
+
+Params = Mapping[str, str | int]
+Files = Mapping[str, tuple[str, bytes, str]]
 
 
 class PaperlessError(RuntimeError):
@@ -22,7 +27,7 @@ def _id(value: str | int | None) -> int:
     return value
 
 
-def _failure(message: str) -> str:
+def _failure(message: object) -> str:
     text = str(message).lower()
     if "trash" in text:
         return "trash"
@@ -49,25 +54,47 @@ class Client:
         self._session.trust_env = False
         self._session.headers["Authorization"] = f"Token {token}"
 
-    def _request(self, method: str, path: str, **kwargs) -> Response:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Params | None = None,
+        files: Files | None = None,
+        json: object = None,
+    ) -> Response:
         try:
             response = self._session.request(
-                method, self._base + path, timeout=(5, 60), allow_redirects=False, **kwargs
+                method,
+                self._base + path,
+                params=params,
+                files=files,
+                json=json,
+                timeout=(5, 60),
+                allow_redirects=False,
             )
         except requests.Timeout:
             raise PaperlessError("timeout") from None
         except requests.RequestException:
             raise PaperlessError("transport_error") from None
-        if not 200 <= response.status_code < 300:
-            if response.status_code in (400, 409) and method == "POST":
+        if not HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES:
+            if response.status_code in (HTTPStatus.BAD_REQUEST, HTTPStatus.CONFLICT) and method == "POST":
                 reason = _failure(response.text)
                 if reason != "task_failed":
                     raise PaperlessError(reason)
             raise PaperlessError(f"http_{response.status_code}")
         return response
 
-    def _json(self, method: str, path: str, **kwargs) -> Any:
-        response = self._request(method, path, **kwargs)
+    def _json(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Params | None = None,
+        files: Files | None = None,
+        json: object = None,
+    ) -> Any:  # noqa: ANN401 -- untrusted JSON; every caller validates its shape
+        response = self._request(method, path, params=params, files=files, json=json)
         try:
             return response.json()
         except ValueError:
@@ -83,7 +110,7 @@ class Client:
             raise PaperlessError("missing_task_id")
         return task_id
 
-    def task(self, task_id: str) -> dict:
+    def task(self, task_id: str) -> dict[str, Any]:
         rows = self._json("GET", "tasks/", params={"task_id": task_id})
         if isinstance(rows, dict):
             rows = rows.get("results")
@@ -94,7 +121,7 @@ class Client:
             raise PaperlessError("task_not_found" if not matches else "ambiguous_task")
         row = matches[0]
         status = str(row.get("status")).upper()
-        result = {"status": "pending", "document_id": None, "error": None}
+        result: dict[str, Any] = {"status": "pending", "document_id": None, "error": None}
         if status == "SUCCESS":
             # API v10 returns a list, even for single-document consumption.
             ids = row.get("related_document_ids", [row.get("related_document")])
@@ -107,23 +134,23 @@ class Client:
             raise PaperlessError("unknown_task_status")
         return result
 
-    def original(self, document_id: int) -> bytes:
+    def original(self, document_id: int | None) -> bytes:
         response = self._request("GET", f"documents/{_id(document_id)}/download/", params={"original": "true"})
         if b"%PDF-" not in response.content[:1024]:
             raise PaperlessError("invalid_pdf")
         return response.content
 
-    def detail(self, document_id: int) -> dict:
+    def detail(self, document_id: int | None) -> dict[str, Any]:
         doc_id = _id(document_id)
         doc = self._json("GET", f"documents/{doc_id}/", params={"full_perms": "true"})
         if not isinstance(doc, dict) or _id(doc.get("id")) != doc_id:
             raise PaperlessError("invalid_response")
         return doc
 
-    def update(self, document_id: int, payload: dict) -> None:
+    def update(self, document_id: int | None, payload: dict[str, Any]) -> None:
         self._request("PATCH", f"documents/{_id(document_id)}/", json=payload)
 
-    def allowed(self, document_id: int, username: str, change: bool = False) -> bool:
+    def allowed(self, document_id: int | None, username: str, change: bool = False) -> bool:
         """Require an exact active user and a direct grant, not service access."""
         if not isinstance(username, str) or not username.strip():
             return False

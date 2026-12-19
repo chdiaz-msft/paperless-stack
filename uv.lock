@@ -353,12 +353,14 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "django" },
+    { name = "django-stubs-ext" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pymupdf" },
     { name = "python-dotenv" },
     { name = "requests" },
+    { name = "typing-extensions" },
 ]
 
 [package.optional-dependencies]
@@ -376,7 +378,6 @@ dev = [
     { name = "deptry" },
     { name = "django-migration-linter" },
     { name = "django-stubs", extra = ["compatible-mypy"] },
-    { name = "django-stubs-ext" },
     { name = "django-upgrade" },
     { name = "django-zeal" },
     { name = "djlint" },
@@ -397,12 +398,14 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "django", specifier = ">=5.2,<5.3" },
+    { name = "django-stubs-ext", specifier = ">=5.2,<5.3" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "pydantic", specifier = ">=2.10" },
     { name = "pydantic-settings", specifier = ">=2.7" },
     { name = "pymupdf", specifier = ">=1.28.2" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "requests", specifier = ">=2.34.2" },
+    { name = "typing-extensions", specifier = ">=4.12" },
     { name = "winrt-windows-foundation", marker = "sys_platform == 'win32' and extra == 'ocr'", specifier = "==3.2.1" },
     { name = "winrt-windows-foundation-collections", marker = "sys_platform == 'win32' and extra == 'ocr'", specifier = "==3.2.1" },
     { name = "winrt-windows-globalization", marker = "sys_platform == 'win32' and extra == 'ocr'", specifier = "==3.2.1" },
@@ -417,7 +420,6 @@ dev = [
     { name = "deptry", specifier = ">=0.23" },
     { name = "django-migration-linter", specifier = ">=5.2" },
     { name = "django-stubs", extras = ["compatible-mypy"], specifier = ">=5.2,<5.3" },
-    { name = "django-stubs-ext", specifier = ">=5.2,<5.3" },
     { name = "django-upgrade", specifier = ">=1.25" },
     { name = "django-zeal", specifier = ">=2.0" },
     { name = "djlint", specifier = ">=1.36" },

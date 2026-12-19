@@ -3,18 +3,22 @@ import json
 import re
 import unicodedata
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from copy import deepcopy
 from datetime import date, timedelta
 from decimal import Decimal, localcontext
+from typing import Any
 from uuid import uuid4
 
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import Q, prefetch_related_objects
 from django.utils import timezone
 
 from . import extraction
 from .models import Document, Event, Line, POReference, Projection, Run, Source, VendorAlias
+from .types import JSONObject
 
 ROW_TYPES = ("Purchase Order", "Invoice")
 ROW_FIELDS = tuple(k for k in extraction.ROW_FIELDS if k != "RECEIVED_QUANTITY")
@@ -26,13 +30,16 @@ NUMERIC = {key for key in ROW_FIELDS if key.endswith("_QUANTITY")} | {
     "LINE_WEIGHT",
 }
 VERSION = "embedded-text-v3/schema-3"
+MAX_ATTEMPTS = 3
+LEASE = timedelta(minutes=10)
+PERCENT = Decimal(100)
 
 
-class StaleProposal(ValueError):
+class StaleProposalError(ValueError):
     pass
 
 
-def snapshot(doc):
+def snapshot(doc: Document) -> JSONObject:
     lines = list(doc.lines.all())
     return {
         "doc_type": doc.doc_type,
@@ -62,25 +69,25 @@ def snapshot(doc):
     }
 
 
-def clean(value):
+def clean(value: object) -> str | None:
     if value is None:
         return None
-    if not isinstance(value, str) or len(value) > 1000 or "\0" in value:
+    if not isinstance(value, str) or len(value) > extraction.MAX_FIELD_LENGTH or "\0" in value:
         raise ValueError("Expected text of at most 1,000 characters.")
     return value.strip() or None
 
 
-def number(value):
+def number(value: str | None) -> Decimal | None:
     if value and extraction.TYPED_DECIMAL.fullmatch(value):
         return Decimal(value)
     return None
 
 
-def _identity(value):
+def _identity(value: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", value).casefold()))
 
 
-def _receiver(value):
+def _receiver(value: str) -> bool:
     identity = f" {_identity(value)} "
     return any(
         f" {key} " in identity
@@ -89,7 +96,7 @@ def _receiver(value):
     )
 
 
-def _vendor(value):
+def _vendor(value: str | None) -> tuple[str | None, str | None]:  # noqa: PLR0911 -- pre-existing; see GUARDRAILS_TODO.md
     if not value or extraction.placeholder(value) or not _identity(value):
         return None, None
     if _receiver(value):
@@ -111,7 +118,7 @@ def _vendor(value):
     return canonical, None
 
 
-def prepare_headers(doc, values):
+def prepare_headers(doc: Document, values: object) -> list[str]:  # noqa: C901 -- pre-existing; see GUARDRAILS_TODO.md
     if doc.doc_type and doc.doc_type not in extraction.REQUIRED:
         raise ValueError("Unsupported document type.")
     required = extraction.REQUIRED.get(doc.doc_type, ("PO_NUMBER", "VENDOR_NAME", "DOC_DATE"))
@@ -121,7 +128,7 @@ def prepare_headers(doc, values):
         or ("DOC_TYPE" in values and values["DOC_TYPE"] != (doc.doc_type or None))
     ):
         raise ValueError("Unexpected fields for this type.")
-    headers = {k: clean(values.get(k)) for k in required if k != "PO_NUMBER"}
+    headers: dict[str, Any] = {k: clean(values.get(k)) for k in required if k != "PO_NUMBER"}
     keys = values.get("PO_NUMBER", [])
     if not isinstance(keys, list) or not all(isinstance(key, str) for key in keys):
         raise ValueError("Enter each PO separately.")
@@ -152,8 +159,9 @@ def prepare_headers(doc, values):
     return errors
 
 
-def _lineage(rows, existing):
-    used, sources = set(), []
+def _lineage(rows: list[Any], existing: dict[str, Line]) -> list[list[str]]:
+    used: set[str] = set()
+    sources: list[list[str]] = []
     for row in rows:
         if not isinstance(row, dict) or set(row) - set(extraction.ROW_FIELDS) - {"id", "page", "pages", "parents"}:
             raise ValueError("Unexpected row data.")
@@ -170,14 +178,15 @@ def _lineage(rows, existing):
             used.add(key)
         sources.append(parents)
     counts = Counter(p for ids in sources for p in ids)
-    for row, ids in zip(rows, sources):
-        if len(ids) > 1 or any(counts[p] > 1 for p in ids):
-            if "parents" not in row or not set(ROW_FIELDS) <= row.keys():
-                raise ValueError("Assign every resulting cell and parent explicitly for splits and merges.")
+    for row, ids in zip(rows, sources, strict=True):
+        if (len(ids) > 1 or any(counts[p] > 1 for p in ids)) and (
+            "parents" not in row or not set(ROW_FIELDS) <= row.keys()
+        ):
+            raise ValueError("Assign every resulting cell and parent explicitly for splits and merges.")
     return sources
 
 
-def _validate_totals(doc, lines, table):
+def _validate_totals(doc: Document, lines: list[Line], table: extraction.TableContext) -> list[str]:
     errors = list(table["issues"])
     currencies = {line.cells["CURRENCY"].upper() for line in lines if line.cells["CURRENCY"]}
     if table["currency"]:
@@ -185,23 +194,33 @@ def _validate_totals(doc, lines, table):
     if len(currencies) > 1:
         errors.append("Conflicting row and document currencies.")
     amounts = [line.line_amount for line in lines]
+    known = [amount for amount in amounts if amount is not None]
     with localcontext() as context:
         context.prec = 80
         charges = sum(Decimal(item["value"]) for item in table["adjustments"].values())
         if (
             amounts
-            and None not in amounts
+            and len(known) == len(amounts)
             and doc.total_amount is not None
-            and sum(amounts) + charges != doc.total_amount
+            and sum(known) + charges != doc.total_amount
         ):
             errors.append("Check line total against charges, tax, freight and rounding.")
     return errors
 
 
-def _provenance(doc, row, key, cells, parents, run_id, position, evidence):
+def _provenance(  # noqa: PLR0913, PLR0917 -- pre-existing; see GUARDRAILS_TODO.md
+    doc: Document,
+    row: JSONObject,
+    key: str,
+    cells: dict[str, str | None],
+    parents: list[Line],
+    run_id: str | None,
+    position: int,
+    evidence: list[Any] | None,
+) -> tuple[dict[str, list[int]], list[str], dict[int, list[str]]]:
     page = row["page"]
     if run_id:
-        fields = evidence[position - 1] if evidence is not None else {}
+        fields: dict[str, list[int]] = evidence[position - 1] if evidence is not None else {}
         if not isinstance(fields, dict) or any(
             k not in cells
             or not cells[k]
@@ -226,7 +245,8 @@ def _provenance(doc, row, key, cells, parents, run_id, position, evidence):
         ):
             raise ValueError("Assign unique source pages in document order.")
         pages = set(assigned)
-    fields, overrides = {}, []
+    fields = {}
+    overrides: list[str] = []
     for field, value in cells.items():
         matches = [parent for parent in retained if parent.cells.get(field) == value]
         refs = {p for parent in matches for p in parent.evidence.get("fields", {}).get(field, [])}
@@ -244,7 +264,14 @@ def _provenance(doc, row, key, cells, parents, run_id, position, evidence):
     return fields, overrides, slots
 
 
-def prepare_lines(doc, rows, *, run_id=None, evidence=None, reviewed=False):
+def prepare_lines(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TODO.md
+    doc: Document,
+    rows: object,
+    *,
+    run_id: str | None = None,
+    evidence: list[Any] | None = None,
+    reviewed: bool = False,
+) -> tuple[list[Line], list[str], list[str]]:
     if not isinstance(rows, list) or (rows and doc.doc_type not in ROW_TYPES):
         raise ValueError("Only purchase orders and invoices accept rows.")
     if doc.doc_type not in ROW_TYPES:
@@ -256,17 +283,19 @@ def prepare_lines(doc, rows, *, run_id=None, evidence=None, reviewed=False):
     linked = any(isinstance(row, dict) and {"id", "parents"} & row.keys() for row in rows)
     existing = {str(line.pk): line for line in doc.lines.all()} if linked else {}
     sources = _lineage(rows, existing)
-    errors, missing, lines = [], [], []
+    errors: list[str] = []
+    missing: list[str] = []
+    lines: list[Line] = []
     table = extraction.table_context(doc.source.analysis, doc.pages)
-    coverage = defaultdict(set)
-    printed = set()
+    coverage: defaultdict[str, set[str]] = defaultdict(set)
+    printed: set[str] = set()
     quantity = "ORDERED_QUANTITY" if doc.doc_type == "Purchase Order" else "INVOICED_QUANTITY"
     if not rows:
         errors.append("Verify and enter line items before indexing.")
-    for position, (row, ids) in enumerate(zip(rows, sources), 1):
+    for position, (row, ids) in enumerate(zip(rows, sources, strict=True), 1):
         if row.get("RECEIVED_QUANTITY") is not None or type(row.get("page")) is not int or row["page"] not in doc.pages:
             raise ValueError("Use an assigned source page and no inferred receipt quantities.")
-        key = row.get("id") or str(uuid4())
+        key: str = row.get("id") or str(uuid4())
         parents = [existing[p] for p in ids]
         old = existing.get(key)
         page = row["page"]
@@ -274,7 +303,8 @@ def prepare_lines(doc, rows, *, run_id=None, evidence=None, reviewed=False):
         numbers = {field: number(cells[field]) for field in NUMERIC}
         if any(cells[k] and numbers[k] is None for k in NUMERIC):
             raise ValueError(f"Row {position}: invalid decimal.")
-        if numbers["DISCOUNT_PERCENT"] is not None and not 0 <= numbers["DISCOUNT_PERCENT"] <= 100:
+        percent, discount = numbers["DISCOUNT_PERCENT"], numbers["DISCOUNT_AMOUNT"]
+        if percent is not None and not 0 <= percent <= PERCENT:
             errors.append(f"Row {position}: discount percent must be between 0 and 100.")
         if cells["LINE_NUMBER"]:
             if cells["LINE_NUMBER"] in printed:
@@ -282,14 +312,15 @@ def prepare_lines(doc, rows, *, run_id=None, evidence=None, reviewed=False):
             printed.add(cells["LINE_NUMBER"])
         if not any(cells[k] for k in ("DESCRIPTION", "INTERNAL_PRODUCT_NUMBER", "VENDOR_ITEM_NUMBER")):
             errors.append(f"Row {position}: missing product or description.")
-        if any(numbers[k] is None for k in (quantity, "UNIT_PRICE", "LINE_AMOUNT")):
+        ordered, price, amount = numbers[quantity], numbers["UNIT_PRICE"], numbers["LINE_AMOUNT"]
+        if ordered is None or price is None or amount is None:
             errors.append(f"Row {position}: check quantity, price and amount.")
         else:
             with localcontext() as context:
                 context.prec = 80
-                gross = numbers[quantity] * numbers["UNIT_PRICE"]
-                net = gross * (1 - (numbers["DISCOUNT_PERCENT"] or 0) / Decimal(100))
-                if net - (numbers["DISCOUNT_AMOUNT"] or 0) != numbers["LINE_AMOUNT"]:
+                gross = ordered * price
+                net = gross * (1 - (percent or 0) / PERCENT)
+                if net - (discount or 0) != amount:
                     errors.append(f"Row {position}: verify amount, discounts and rounding.")
         fields, overrides, slots = _provenance(doc, row, key, cells, parents, run_id, position, evidence)
         for p, values in slots.items():
@@ -319,9 +350,9 @@ def prepare_lines(doc, rows, *, run_id=None, evidence=None, reviewed=False):
     return lines, errors, missing
 
 
-def eligibility(doc, rows):
+def eligibility(doc: Document, rows: list[Any]) -> JSONObject:
     check = Document(pk=doc.pk, source=doc.source, pages=doc.pages, doc_type=doc.doc_type)
-    blockers = []
+    blockers: list[str] = []
     if not doc.active or "ambiguous_boundary" in doc.issues:
         blockers.append("Confirm the current grouping.")
     if doc.candidate:
@@ -343,11 +374,11 @@ def eligibility(doc, rows):
     }
 
 
-def match_rows(proposal, matches, deleted, saved) -> None:
+def match_rows(proposal: JSONObject, matches: object, deleted: object, saved: Iterable[str]) -> None:
     if not isinstance(matches, list) or len(matches) != len(proposal["rows"]):
         raise ValueError("Match every proposed row or explicitly mark it new.")
-    matched = set()
-    for row, match in zip(proposal["rows"], matches):
+    matched: set[str] = set()
+    for row, match in zip(proposal["rows"], matches, strict=True):
         if isinstance(match, list):
             if not match or not all(isinstance(p, str) for p in match):
                 raise ValueError("Choose saved parent rows or mark the result new.")
@@ -369,11 +400,11 @@ def match_rows(proposal, matches, deleted, saved) -> None:
         raise ValueError("Explicitly confirm each unmatched saved row for deletion.")
 
 
-def row_changes(before, submitted, after):
+def row_changes(before: list[JSONObject], submitted: list[JSONObject], after: list[JSONObject]) -> list[JSONObject]:
     """Record direct edges, not a guess based on cell equality or printed numbers."""
-    edges = defaultdict(list)
-    changes = []
-    for row, result in zip(submitted, after):
+    edges: defaultdict[str, list[str]] = defaultdict(list)
+    changes: list[JSONObject] = []
+    for row, result in zip(submitted, after, strict=False):
         ids = row.get("parents", [row["id"]] if row.get("id") else [])
         for parent in ids:
             edges[parent].append(result["id"])
@@ -387,9 +418,9 @@ def row_changes(before, submitted, after):
 
 
 @transaction.atomic
-def apply_values(doc, result, approve=False, note="") -> None:
+def apply_values(doc: Document, result: JSONObject, approve: bool = False, note: str = "") -> None:
     if not doc.active:
-        raise StaleProposal("Document grouping is no longer active.")
+        raise StaleProposalError("Document grouping is no longer active.")
     if "ambiguous_boundary" in doc.issues:
         raise ValueError("Confirm or correct page grouping before editing this document.")
     previous = doc.headers
@@ -397,14 +428,14 @@ def apply_values(doc, result, approve=False, note="") -> None:
     proposed = "run_id" in result
     errors = prepare_headers(doc, result["raw_headers"] if proposed else result["headers"])
     if proposed and doc.headers != result["headers"]:
-        raise StaleProposal("Vendor mapping changed. Discard the proposal and rerun extraction.")
+        raise StaleProposalError("Vendor mapping changed. Discard the proposal and rerun extraction.")
     lines, row_errors, missing = prepare_lines(
         doc, result["rows"], run_id=result.get("run_id"), evidence=result.get("row_evidence"), reviewed=approve
     )
     if proposed and doc.candidate and missing:
         raise ValueError("Incomplete proposal. Keep the current rows and rerun extraction.")
     errors.extend(row_errors + missing)
-    warnings = result.get("source_issues", result["issues"])
+    warnings: list[str] = result["source_issues"] if "source_issues" in result else result["issues"]
     if approve and errors:
         raise ValueError(" ".join(errors))
     if approve and (warnings or doc.issues) and not note:
@@ -423,7 +454,7 @@ def apply_values(doc, result, approve=False, note="") -> None:
     )
     doc.save()
     existing = {} if proposed else {link.key: link for link in doc.links.all()}
-    links = []
+    links: list[POReference] = []
     for key in doc.headers["PO_NUMBER"]:
         old = existing.get(key)
         links.append(
@@ -443,12 +474,12 @@ def apply_values(doc, result, approve=False, note="") -> None:
         Projection.objects.create(document=doc, revision=doc.revision)
 
 
-def grouping_hash(doc):
+def grouping_hash(doc: Document) -> str:
     identity = [doc.source.sha256, doc.grouping_revision, doc.pages]
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
-def store_run(doc, result, version=VERSION, origin="extractor"):
+def store_run(doc: Document, result: object, version: str = VERSION, origin: str = "extractor") -> JSONObject:
     required = {"doc_type", "headers", "rows", "issues", "evidence", "pages"}
     if (
         not isinstance(result, dict)
@@ -510,21 +541,25 @@ def store_run(doc, result, version=VERSION, origin="extractor"):
         "origin": origin,
     }
     record.save()
-    return deepcopy(record.result)
+    stored: JSONObject = deepcopy(record.result)
+    return stored
 
 
-def checked_proposal(doc):
-    candidate = doc.candidate
+def checked_proposal(doc: Document) -> JSONObject:
+    candidate: JSONObject | None = doc.candidate
+    run_id = candidate.get("run_id") if candidate else None
     if (
-        candidate.get("revision") != doc.revision
+        candidate is None
+        or run_id is None
+        or candidate.get("revision") != doc.revision
         or candidate.get("grouping_hash") != grouping_hash(doc)
-        or not doc.runs.filter(pk=candidate.get("run_id"), result=candidate).exists()
+        or not doc.runs.filter(pk=run_id, result=candidate).exists()
     ):
-        raise StaleProposal("Stale proposal. Discard it and rerun extraction.")
+        raise StaleProposalError("Stale proposal. Discard it and rerun extraction.")
     return deepcopy(candidate)
 
 
-def run(doc, kind=None):
+def run(doc: Document, kind: str | None = None) -> JSONObject:
     if "ambiguous_boundary" in doc.issues:
         raise ValueError("Confirm or correct page grouping before extracting this document.")
     result = extraction.extract(doc.source.analysis, doc.pages, kind)
@@ -535,7 +570,7 @@ def run(doc, kind=None):
 
 
 @transaction.atomic
-def group(source, groups, actor, note=""):
+def group(source: Source, groups: object, actor: str, note: str = "") -> list[Document]:
     if (
         not isinstance(groups, list)
         or not groups
@@ -560,11 +595,11 @@ def group(source, groups, actor, note=""):
     source.error = ""
     source.save(update_fields=["revision", "state", "analysis", "lease", "error"])
     Document.objects.filter(pk__in=[d.pk for d in changed]).update(active=False)
-    current = []
-    pending = []
-    extracted = []
+    current: list[Document] = []
+    pending: list[list[int]] = []
+    extracted: list[Document] = []
     for position, pages in enumerate(groups):
-        doc = keep.get(tuple(pages))
+        doc: Document | None = keep.get(tuple(pages))
         if not doc:
             doc = Document.objects.create(
                 source=source, pages=pages, grouping_revision=source.revision, group_position=position
@@ -596,7 +631,7 @@ def group(source, groups, actor, note=""):
     return current
 
 
-def _fail(source, message) -> None:
+def _fail(source: Source, message: str) -> None:
     source.state, source.error, source.lease = "Failed", message, None
     source.save(update_fields=["state", "error", "lease"])
     Event.objects.create(
@@ -604,7 +639,7 @@ def _fail(source, message) -> None:
     )
 
 
-def _leased(job):
+def _leased(job: Source) -> Source | None:
     return (
         Source.objects.select_for_update()
         .filter(
@@ -619,11 +654,11 @@ def _leased(job):
     )
 
 
-def _permitted(source):
+def _permitted(source: Source) -> bool:
     return source.owner.is_active and source.owner.has_perms(("documents.view_document", "documents.change_document"))
 
 
-def process_one(owner=None) -> bool:
+def process_one(owner: User | None = None) -> bool:  # noqa: C901 -- pre-existing; see GUARDRAILS_TODO.md
     now = timezone.now()
     with transaction.atomic():
         queue = Source.objects.select_for_update(skip_locked=True)
@@ -638,7 +673,7 @@ def process_one(owner=None) -> bool:
         )
         if not job:
             return False
-        if job.attempts >= 3:
+        if job.attempts >= MAX_ATTEMPTS:
             _fail(job, "Processing lease expired repeatedly.")
             return True
         if not _permitted(job):
@@ -646,7 +681,7 @@ def process_one(owner=None) -> bool:
             return True
         job.state = "Processing"
         job.attempts += 1
-        job.lease = now + timedelta(minutes=10)
+        job.lease = now + LEASE
         job.save(update_fields=["state", "attempts", "lease"])
     analysis = None
     try:
@@ -665,9 +700,9 @@ def process_one(owner=None) -> bool:
             group(source, groups, "worker")
             if job.lease <= timezone.now():
                 transaction.set_rollback(True)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 -- worker boundary: any failure must mark the source Failed
         stage = "Page analysis" if analysis is None else "Grouping and extraction"
-        message = str(error) if isinstance(error, extraction.InvalidPDF) else f"{stage} failed. Retry processing."
+        message = str(error) if isinstance(error, extraction.InvalidPDFError) else f"{stage} failed. Retry processing."
         with transaction.atomic():
             source = _leased(job)
             if source:

@@ -6,7 +6,7 @@ from poc.settings.base import *  # noqa: F403 -- settings modules extend the sha
 from poc.settings.base import LOCAL, receiver_names
 from poc.settings.config import DatabaseConfig, LabConfig
 
-_lab = LabConfig(_env_file=LOCAL / "lab.env")  # type: ignore[call-arg]  # pydantic-settings init kwarg not in stubs
+_lab = LabConfig(_env_file=LOCAL / "lab.env")
 
 SECRET_KEY = _lab.secret.get_secret_value()
 DATABASES = {
