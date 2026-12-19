@@ -301,7 +301,7 @@ class SearchTests(TestCase):
         workspace = reverse("review", args=[revoked.pk])
         for params in ({"page": 1}, {"pdf": "group"}, {"issue": "private issue"}):
             assert self.client.get(workspace, params).status_code == 404
-        assert self.client.get(workspace, HTTP_ACCEPT="application/json").status_code == 404
+        assert self.client.get(workspace, headers={"accept": "application/json"}).status_code == 404
 
     def test_invalid_filters_do_not_return_unfiltered_records(self) -> None:
         self.document("001")

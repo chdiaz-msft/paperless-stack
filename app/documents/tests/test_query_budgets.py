@@ -5,6 +5,7 @@ from django.contrib.auth.models import User
 from django.test import Client
 from django.urls import reverse
 from pytest_django import DjangoAssertNumQueries
+from pytest_django.fixtures import Settings
 
 from documents.models import Source
 from documents.processing import group
@@ -17,8 +18,8 @@ pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("_no_repository")]
 
 
 @pytest.fixture
-def _no_repository(settings: object) -> None:
-    settings.LAB_REPOSITORY_URL = ""  # type: ignore[attr-defined]  # pytest-django settings fixture is untyped
+def _no_repository(settings: Settings) -> None:
+    settings.LAB_REPOSITORY_URL = ""
 
 
 @pytest.fixture

@@ -55,7 +55,7 @@ class StructuredRows(TestCase):
             "note": "Reviewed original",
             **values,
         }
-        response = self.client.post(self.url, form, HTTP_ACCEPT="application/json")
+        response = self.client.post(self.url, form, headers={"accept": "application/json"})
         assert response.status_code == status, response.content[:300]
         self.doc.refresh_from_db()
         payload: dict[str, Any] = response.json() if status == 200 else {}

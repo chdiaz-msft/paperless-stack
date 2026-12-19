@@ -142,10 +142,10 @@ class Workflow(TestCase):
         self.assertNotContains(self.client.get("/"), str(self.order.pk))
         assert self.source.documents.get(pages=[2, 1]).lines.all()[0].page == 2
         conflict = self.client.post(
-            reverse("review", args=[self.order.pk]), {"action": "save"}, HTTP_ACCEPT="application/json"
+            reverse("review", args=[self.order.pk]), {"action": "save"}, headers={"accept": "application/json"}
         )
         assert conflict.status_code == 409
-        latest = self.client.get(conflict.json()["url"], HTTP_ACCEPT="application/json").json()
+        latest = self.client.get(conflict.json()["url"], headers={"accept": "application/json"}).json()
         assert latest["pages"] == [2, 1]
         assert latest["retired"][0]["id"] == str(self.order.pk)
         assert latest["history"][0]["note"] == "Split"
@@ -168,15 +168,15 @@ class Workflow(TestCase):
         url = reverse("review", args=[doc.pk])
         form = {"action": "retry_sync", "revision": doc.revision, "source_revision": doc.source.revision}
         self.assertNotContains(self.client.get(url), "Retry repository sync")
-        assert self.client.post(url, form, HTTP_ACCEPT="application/json").status_code == 400
+        assert self.client.post(url, form, headers={"accept": "application/json"}).status_code == 400
         job.error, job.task_id = "timeout", "existing-task"
         job.save()
         self.assertContains(self.client.get(url), "Retry repository sync")
         approved = snapshot(doc)
-        response = self.client.post(url, form, HTTP_ACCEPT="application/json").json()
+        response = self.client.post(url, form, headers={"accept": "application/json"}).json()
         assert response["history"][0]["before"]["error"] == "timeout"
         assert response["sync_state"] == "Pending"
-        assert self.client.post(url, form, HTTP_ACCEPT="application/json").status_code == 409
+        assert self.client.post(url, form, headers={"accept": "application/json"}).status_code == 409
         doc.refresh_from_db()
         job.refresh_from_db()
         assert snapshot(doc) == approved
