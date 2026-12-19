@@ -1,0 +1,41 @@
+.library header, .library nav, .library .actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.library header { justify-content: space-between; }
+.library nav { justify-content: center; margin: 1rem 0; }
+.library form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: .9rem;
+  align-items: end;
+  padding: 1rem;
+  background: #eff4f8;
+  border-radius: .6rem;
+}
+.library label, .library small { display: block; margin: .25rem 0; color: #42576b; }
+.library input, .library select { box-sizing: border-box; width: 100%; }
+.library .errorlist { padding: 0; list-style: none; color: #942126; }
+.library .results { overflow-x: auto; }
+.library table { border-collapse: collapse; width: 100%; min-width: 48rem; }
+.library th, .library td {
+  text-align: left;
+  padding: .8rem;
+  border-bottom: 1px solid #d5dfe8;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.library th { background: #eff4f8; }
+.library tbody tr:hover { background: #f6f9fb; }
+.library strong { color: #8c4700; font-size: .82rem; }
+.library .match { background: #d3efe4; color: #114f3b; padding: .15rem .3rem; }
+.library .issue {
+  display: flex;
+  justify-content: space-between;
+  gap: .75rem;
+  margin-top: .5rem;
+  font-size: .9rem;
+}
+.library td:first-child, .library td:last-child { min-width: 12rem; }

@@ -1,0 +1,20 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f4f7fa; color: #183046; font: 15px/1.5 system-ui, sans-serif; }
+body > nav { display: flex; align-items: center; flex-wrap: wrap; gap: 1.25rem; background: #102c43; color: #fff; padding: .8rem 3vw; }
+body > nav a { color: white; text-decoration: none; }
+body > nav a:hover { text-decoration: underline; }
+.brand { font-weight: 700; font-size: 1.2rem; margin-right: 1rem; }
+body > nav form { margin-left: auto; }
+body > nav button { margin-left: .7rem; }
+main { max-width: 1500px; margin: auto; padding: 1.5rem 2vw; }
+a { color: #096080; }
+input, button, select, textarea { font: inherit; border: 1px solid #adbdca; padding: .42rem .6rem; border-radius: .36rem; color: inherit; background: white; }
+button { background: #07685f; color: white; border-color: #07685f; cursor: pointer; }
+button:hover { filter: brightness(.9); }
+button:disabled { cursor: not-allowed; opacity: .6; }
+.panel, .notice { padding: 1.35rem; border-radius: .7rem; background: white; border: 1px solid #d4dfe8; margin-bottom: 1rem; }
+.panel h2 { font-size: 1.2rem; margin: 0; }
+.panel article { border-top: 1px solid #d4dfe8; padding-top: 1rem; margin-top: 1rem; overflow-wrap: anywhere; }
+.login { max-width: 26rem; margin: 8vh auto; }
+.login input { display: block; width: 100%; }
+.error, .errorlist { color: #9e281e; }
