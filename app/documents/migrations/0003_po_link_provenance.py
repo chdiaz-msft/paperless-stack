@@ -3,7 +3,7 @@
 from django.db import migrations, models
 
 
-def mark_reviewed(apps, schema_editor):
+def mark_reviewed(apps, schema_editor) -> None:
     links = apps.get_model("documents", "POReference").objects.using(schema_editor.connection.alias)
     links.filter(document__state="Indexed").update(reviewed=True)
 

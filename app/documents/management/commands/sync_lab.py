@@ -5,20 +5,22 @@ from django.core.exceptions import ImproperlyConfigured
 from django.core.management.base import BaseCommand, CommandError
 from django.db import OperationalError, close_old_connections
 
-from ...sync import Blocked, _configuration, recover, sync_once
 from ...models import Projection
+from ...sync import Blocked, _configuration, recover, sync_once
 
 
 class Command(BaseCommand):
     help = "Advance each pending isolated Paperless projection once."
 
-    def add_arguments(self, parser):
+    def add_arguments(self, parser) -> None:
         mode = parser.add_mutually_exclusive_group()
         mode.add_argument("--retry", type=UUID, help="Reconcile only this failed or interrupted projection UUID.")
         mode.add_argument("--watch", action="store_true", help="Poll pending projections every five seconds.")
-        parser.add_argument("--task-id", type=UUID, help="Supply a missing, completed Paperless task UUID with --retry.")
+        parser.add_argument(
+            "--task-id", type=UUID, help="Supply a missing, completed Paperless task UUID with --retry."
+        )
 
-    def handle(self, *args, **options):
+    def handle(self, *args, **options) -> None:
         task_id = options["task_id"]
         if task_id and not options["retry"]:
             raise CommandError("--task-id requires --retry.")
@@ -35,8 +37,9 @@ class Command(BaseCommand):
                     if options["watch"]:
                         close_old_connections()
                     sync_once()
-                    current = set(Projection.objects.filter(state__in=["Failed", "Running"])
-                                  .values_list("pk", "state", "error"))
+                    current = set(
+                        Projection.objects.filter(state__in=["Failed", "Running"]).values_list("pk", "state", "error")
+                    )
                     for pk, state, error in current - reported:
                         self.stderr.write(f"{pk}: {state} {error}")
                     reported = current

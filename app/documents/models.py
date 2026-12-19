@@ -1,4 +1,5 @@
 import uuid
+from typing import Never
 
 from django.conf import settings
 from django.db import models
@@ -118,10 +119,10 @@ class Line(Record):
 
 
 class RunQuerySet(models.QuerySet):
-    def update(self, **kwargs):
+    def update(self, **kwargs) -> Never:
         raise ValueError("Extraction runs are immutable.")
 
-    def delete(self):
+    def delete(self) -> Never:
         raise ValueError("Extraction runs are immutable.")
 
 
@@ -131,13 +132,13 @@ class Run(Record):
     version = models.TextField()
     result = models.JSONField()
 
-    def save(self, *args, **kwargs):
+    def save(self, *args, **kwargs) -> None:
         if not self._state.adding:
             raise ValueError("Extraction runs are immutable.")
         kwargs["force_insert"] = True
         super().save(*args, **kwargs)
 
-    def delete(self, *args, **kwargs):
+    def delete(self, *args, **kwargs) -> Never:
         raise ValueError("Extraction runs are immutable.")
 
 

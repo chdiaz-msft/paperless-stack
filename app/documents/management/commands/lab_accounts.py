@@ -1,4 +1,5 @@
 """Provision only local Django identities for the isolated synthetic lab."""
+
 import csv
 import hashlib
 import json
@@ -28,8 +29,11 @@ def _save_initial(passwords):
             # Python 3.11 does not apply POSIX mode bits to Windows ACLs.
             identity = subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"])
             sid = next(csv.reader(identity.decode("ascii", "replace").splitlines()))[1]
-            subprocess.run(["icacls", str(directory), "/inheritance:r", "/grant:r",
-                            f"*{sid}:(OI)(CI)F"], check=True, capture_output=True)
+            subprocess.run(
+                ["icacls", str(directory), "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F"],
+                check=True,
+                capture_output=True,
+            )
         with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
             json.dump(passwords, stream, indent=2)
     except (OSError, subprocess.SubprocessError):
@@ -53,29 +57,36 @@ def _repository_digests(folder, packets):
 def _seeded_sources(users):
     folder = settings.BASE_DIR.parent / "phase1" / "fixtures"
     manifest = json.loads((folder / "manifest.json").read_text())
-    packets = {item["sha256"]: item["path"] for item in manifest["sources"]
-               if item["provenance"] == "synthetic"}
+    packets = {item["sha256"]: item["path"] for item in manifest["sources"] if item["provenance"] == "synthetic"}
     allowed = set(packets)
     if "laboperator" in users:
         allowed.update(_repository_digests(folder, packets))
     operators = {user.pk for name, user in users.items() if name in ("lab-operator", "laboperator")}
     seeded = []
     for source in Source.objects.filter(owner__in=users.values()).iterator():
-        if (source.owner_id not in operators
-                or source.sha256 not in allowed or hashlib.sha256(source.data).hexdigest() != source.sha256):
+        if (
+            source.owner_id not in operators
+            or source.sha256 not in allowed
+            or hashlib.sha256(source.data).hexdigest() != source.sha256
+        ):
             raise CommandError("Unexpected source ownership or bytes. Use a synthetic-only lab.")
-        if (source.owner_id == users["lab-operator"].pk and packets.get(source.sha256) == source.filename
-                and source.upload_set.filter(batch__owner=source.owner_id, outcome="Synthetic import").exists()):
+        if (
+            source.owner_id == users["lab-operator"].pk
+            and packets.get(source.sha256) == source.filename
+            and source.upload_set.filter(batch__owner=source.owner_id, outcome="Synthetic import").exists()
+        ):
             seeded.append(source.pk)
     return seeded
 
 
 class Command(BaseCommand):
-    help = ("Provision isolated Django lab accounts. Use manage.py changepassword USERNAME "
-            "to set a personal password, then delete the initial password file.")
+    help = (
+        "Provision isolated Django lab accounts. Use manage.py changepassword USERNAME "
+        "to set a personal password, then delete the initial password file."
+    )
 
     @transaction.atomic
-    def handle(self, *args, **options):
+    def handle(self, *args, **options) -> None:
         users = {}
         for name in ("lab-operator", "laboperator", "lab-viewer", "lab-restricted"):
             user = User.objects.select_for_update().filter(username=name).first()
@@ -88,9 +99,10 @@ class Command(BaseCommand):
             users[name] = user
 
         seeded = _seeded_sources(users)
-        view, change = (Permission.objects.get(content_type__app_label="documents",
-                                               content_type__model="document", codename=code)
-                        for code in ("view_document", "change_document"))
+        view, change = (
+            Permission.objects.get(content_type__app_label="documents", content_type__model="document", codename=code)
+            for code in ("view_document", "change_document")
+        )
         passwords = {}
         permissions = {"lab-viewer": [view], "lab-restricted": []}
         for name, user in users.items():

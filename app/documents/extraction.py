@@ -1,17 +1,32 @@
 """Text-layer and optional offline OCR extraction for the two synthetic layouts."""
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 import pymupdf
 
-
 ROW_FIELDS = (
-    "LINE_NUMBER", "INTERNAL_PRODUCT_NUMBER", "VENDOR_ITEM_NUMBER", "DESCRIPTION",
-    "ORDERED_QUANTITY", "PICKED_QUANTITY", "SHIPPED_QUANTITY", "BACKORDERED_QUANTITY",
-    "INVOICED_QUANTITY", "RECEIVED_QUANTITY", "UOM", "UNIT_PRICE", "DISCOUNT_PERCENT",
-    "DISCOUNT_AMOUNT", "LINE_AMOUNT", "CURRENCY", "BIN_LOCATION", "LINE_WEIGHT",
+    "LINE_NUMBER",
+    "INTERNAL_PRODUCT_NUMBER",
+    "VENDOR_ITEM_NUMBER",
+    "DESCRIPTION",
+    "ORDERED_QUANTITY",
+    "PICKED_QUANTITY",
+    "SHIPPED_QUANTITY",
+    "BACKORDERED_QUANTITY",
+    "INVOICED_QUANTITY",
+    "RECEIVED_QUANTITY",
+    "UOM",
+    "UNIT_PRICE",
+    "DISCOUNT_PERCENT",
+    "DISCOUNT_AMOUNT",
+    "LINE_AMOUNT",
+    "CURRENCY",
+    "BIN_LOCATION",
+    "LINE_WEIGHT",
 )
 _FIELDS = {
     "Purchase Order": ("TOTAL_AMOUNT",),
@@ -21,42 +36,55 @@ _FIELDS = {
     "Pick List": (),
     "Overstock Sheet": (),
 }
-REQUIRED = {kind: ["PO_NUMBER", "VENDOR_NAME", "DOC_DATE", *fields]
-            for kind, fields in _FIELDS.items()}
+REQUIRED = {kind: ["PO_NUMBER", "VENDOR_NAME", "DOC_DATE", *fields] for kind, fields in _FIELDS.items()}
 _TITLES = {name.casefold(): name for name in REQUIRED}
 _TITLES["packing slip"] = "Packing List"
 TYPED_DECIMAL = re.compile(r"[+-]?[0-9]{1,16}(?:\.[0-9]{1,8})?")
 _TABLE = "Line | Product | Vendor item | Quantity | UOM | Unit price | Discount % | Amount"
-_DISCOUNTS = {_TABLE.casefold(): "DISCOUNT_PERCENT",
-              _TABLE.replace("Discount %", "Discount amount").casefold(): "DISCOUNT_AMOUNT"}
+_DISCOUNTS = {
+    _TABLE.casefold(): "DISCOUNT_PERCENT",
+    _TABLE.replace("Discount %", "Discount amount").casefold(): "DISCOUNT_AMOUNT",
+}
 _ADJUSTMENTS = {"TAX", "FREIGHT", "CHARGES", "ROUNDING"}
 _DESCRIPTION_CONTINUED = re.compile(r"^description continued:\s*(.+)$", re.I)
 _PDF_ERRORS = (RuntimeError, ValueError, pymupdf.mupdf.FzErrorBase)
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
-PLACEHOLDERS = {"IN BODY", "N/A", "NA", "UNKNOWN", "TBD", "-", "NONE", "NULL",
-                "NOT AVAILABLE", "NOT PROVIDED", "SEE BODY", "NOT APPLICABLE"}
+PLACEHOLDERS = {
+    "IN BODY",
+    "N/A",
+    "NA",
+    "UNKNOWN",
+    "TBD",
+    "-",
+    "NONE",
+    "NULL",
+    "NOT AVAILABLE",
+    "NOT PROVIDED",
+    "SEE BODY",
+    "NOT APPLICABLE",
+}
 
 
-def placeholder(value):
+def placeholder(value: str) -> bool:
     return " ".join(value.upper().split()) in PLACEHOLDERS
 
 
-def valid_identifier(value):
+def valid_identifier(value: str) -> bool:
     return not placeholder(value) and bool(_IDENTIFIER.fullmatch(value))
 
 
-def valid_date(value):
+def valid_date(value: str) -> bool:
     try:
         return date.fromisoformat(value).isoformat() == value
     except ValueError:
         return False
 
 
-def canonical_type(value):
+def canonical_type(value: str) -> str:
     return _TITLES.get(value.strip().casefold(), "")
 
 
-def _offline_ocr(page):
+def _offline_ocr(page: pymupdf.Page) -> str:
     """Use only the locally installed Windows English language capability."""
     try:
         from winrt.windows.globalization import Language
@@ -77,14 +105,12 @@ def _offline_ocr(page):
     buffer = Buffer(pixels.width * pixels.height)
     buffer.length = buffer.capacity
     memoryview(buffer)[:] = pixels.samples_mv
-    with SoftwareBitmap.create_copy_from_buffer(
-        buffer, BitmapPixelFormat.GRAY8, pixels.width, pixels.height
-    ) as bitmap:
+    with SoftwareBitmap.create_copy_from_buffer(buffer, BitmapPixelFormat.GRAY8, pixels.width, pixels.height) as bitmap:
         result = engine.recognize_async(bitmap).get()
         return "\n".join(line.text for line in result.lines).strip()
 
 
-def _verified_continuation(page, text):
+def _verified_continuation(page: pymupdf.Page, text: str) -> str:
     """Resolve tightly spaced OCR cells only on an exact synthetic raster match.
 
     Windows OCR often merges pipes and digits. Use the previous printed invoice
@@ -95,15 +121,26 @@ def _verified_continuation(page, text):
         return ""
     previous = page.parent[page.number - 1]
     images = page.get_images()
-    if (len(images) != 1 or page.rect.width <= page.rect.height
-            or previous.rect.height != page.rect.width or previous.rect.width != page.rect.height):
+    if (
+        len(images) != 1
+        or page.rect.width <= page.rect.height
+        or previous.rect.height != page.rect.width
+        or previous.rect.width != page.rect.height
+    ):
         return ""
     xref, _, width, height = images[0][:4]
-    if (width * height > 4_000_000 or page.get_drawings()
-            or [rect.irect for rect in page.get_image_rects(xref)] != [page.rect.irect]):
+    if (
+        width * height > 4_000_000
+        or page.get_drawings()
+        or [rect.irect for rect in page.get_image_rects(xref)] != [page.rect.irect]
+    ):
         return ""
-    spans = [span for block in previous.get_text("dict", flags=0)["blocks"]
-             for line in block.get("lines", []) for span in line["spans"]]
+    spans = [
+        span
+        for block in previous.get_text("dict", flags=0)["blocks"]
+        for line in block.get("lines", [])
+        for span in line["spans"]
+    ]
     lines = [s["text"] for s in spans]
     if "Invoice" not in lines or _TABLE not in lines:
         return ""
@@ -154,7 +191,7 @@ class InvalidPDF(ValueError):
     """An input problem with a message safe to display to the uploader."""
 
 
-def analyze(data: bytes):
+def analyze(data: bytes) -> list[dict[str, str | list[str] | int]]:
     """Preserve page positions even where embedded text cannot be read."""
     try:
         pdf = pymupdf.open(stream=data, filetype="pdf")
@@ -206,16 +243,15 @@ def analyze(data: bytes):
             except _PDF_ERRORS:
                 text = ""
                 issues.append("unreadable")
-            pages.append({"text": text, "issues": issues, "rotation": rotation,
-                          "method": method if text else "none"})
+            pages.append({"text": text, "issues": issues, "rotation": rotation, "method": method if text else "none"})
     return pages
 
 
-def _lines(page):
+def _lines(page: dict[str, str | list[str] | int]) -> list[str | Any]:
     return [line.strip() for line in page["text"].splitlines() if line.strip()]
 
 
-def _labels(lines):
+def _labels(lines: list[str | Any]) -> Iterator[tuple[str, str]]:
     for line in lines:
         key, sep, value = line.partition(":")
         if sep and value.strip():
@@ -223,12 +259,16 @@ def _labels(lines):
             yield "PO_NUMBER" if key == "CUSTOMER PO" else key, value.strip()
 
 
-def _titles(lines):
+def _titles(lines: list[str | Any]) -> set[str]:
     return {_TITLES[line.casefold()] for line in lines if line.casefold() in _TITLES}
 
 
-_IDENTITY = {"Purchase Order": "PO_NUMBER", "Invoice": "DOC_ID",
-             "Bill of Lading": "BOL_NUMBER", "Packing List": "SHIPMENT_NO"}
+_IDENTITY = {
+    "Purchase Order": "PO_NUMBER",
+    "Invoice": "DOC_ID",
+    "Bill of Lading": "BOL_NUMBER",
+    "Packing List": "SHIPMENT_NO",
+}
 _BOUNDARY_FIELDS = {"VENDOR_NAME", "DOC_DATE", "TOTAL_AMOUNT", *_IDENTITY.values()}
 _PAGE = re.compile(r"^page\s+(\d{1,4})(?:\s*(?:of|/)\s*(\d{1,4}))?$", re.I | re.M)
 _CONTINUED = re.compile(r"^(?:terms (?:and|&) conditions|continu(?:ed|ation))\b", re.I | re.M)
@@ -245,25 +285,31 @@ class _Boundary:
     continuation: bool
     rows: list
 
-    def compatible(self, other):
-        return ((not other.kind or other.kind == self.kind)
-                and all(self.labels.get(k, v) == v for k, v in other.labels.items())
-                and (not other.position or other.position == (self.position or 1) + 1)
-                and (not other.total or not self.total or other.total == self.total))
+    def compatible(self, other: "_Boundary") -> bool:
+        return (
+            (not other.kind or other.kind == self.kind)
+            and all(self.labels.get(k, v) == v for k, v in other.labels.items())
+            and (not other.position or other.position == (self.position or 1) + 1)
+            and (not other.total or not self.total or other.total == self.total)
+        )
 
-    def repeated(self, other):
+    def repeated(self, other: "_Boundary") -> bool | None:
         key = _IDENTITY.get(self.kind)
         value = self.labels.get(key, "")
-        return (self.kind == other.kind and value.upper() not in PLACEHOLDERS
-                and _IDENTIFIER.fullmatch(value) and value == other.labels.get(key))
+        return (
+            self.kind == other.kind
+            and value.upper() not in PLACEHOLDERS
+            and _IDENTIFIER.fullmatch(value)
+            and value == other.labels.get(key)
+        )
 
 
-def _ambiguous(page):
+def _ambiguous(page: dict[str, str | list[str] | int]) -> None:
     if "ambiguous_boundary" not in page["issues"]:
         page["issues"].append("ambiguous_boundary")
 
 
-def _boundary(page):
+def _boundary(page: dict[str, str | list[str] | int]) -> _Boundary:
     lines = _lines(page)
     titles = _titles(lines)
     labels = {k: v for k, v in _labels(lines) if k in _BOUNDARY_FIELDS}
@@ -276,23 +322,31 @@ def _boundary(page):
     marker = _PAGE.search(text)
     position, total = (int(marker[1]), int(marker[2] or 0)) if marker else (0, 0)
     continuation = bool(_CONTINUED.search(text) or position > 1 or "ocr_continuation_review" in page["issues"])
-    if (len(titles) > 1 or any(labels.get(k, v) != v for k, v in _labels(lines))
-            or (not titles and not continuation and text)
-            or (marker and (not position or (marker[2] and position > total)))):
+    if (
+        len(titles) > 1
+        or any(labels.get(k, v) != v for k, v in _labels(lines))
+        or (not titles and not continuation and text)
+        or (marker and (not position or (marker[2] and position > total)))
+    ):
         _ambiguous(page)
-    return _Boundary(next(iter(titles), ""), labels, position, total, continuation,
-                     [(int(n), product.strip(), item.strip()) for n, product, item in _ROW_ID.findall(text)])
+    return _Boundary(
+        next(iter(titles), ""),
+        labels,
+        position,
+        total,
+        continuation,
+        [(int(n), product.strip(), item.strip()) for n, product, item in _ROW_ID.findall(text)],
+    )
 
 
-def propose(pages):
+def propose(pages: list[dict[str, str | list[str] | int]]) -> list[list[int]]:
     """Join compatible adjacent pages, retaining uncertain boundaries for review."""
     groups = []
     parent = None
     for number, page in enumerate(pages, 1):
         current = _boundary(page)
         verified = "ocr_continuation_review" in page["issues"]
-        readable = not page["issues"] or (verified and set(page["issues"]) <= {
-            "image_only", "ocr_continuation_review"})
+        readable = not page["issues"] or (verified and set(page["issues"]) <= {"image_only", "ocr_continuation_review"})
         join = False
         if parent and readable and parent.compatible(current):
             join = current.continuation
@@ -326,7 +380,7 @@ def propose(pages):
     return groups
 
 
-def _po_numbers(value, issues):
+def _po_numbers(value: str, issues: list[str | Any]) -> list[str | Any]:
     numbers = [part.strip() for part in value.split(",")]
     if any(placeholder(item) for item in numbers):
         issues.append("placeholder_po")
@@ -340,16 +394,20 @@ def _po_numbers(value, issues):
     return list(dict.fromkeys(numbers))
 
 
-def table_context(pages, numbers):
+def table_context(
+    pages: list[dict[str, str | list[str] | int]], numbers: list[int]
+) -> dict[str, dict[str, int] | dict[str, dict[str, int | str]] | str | None]:
     """Independently count printed slots, even when a response drops a damaged row."""
     minimum, amounts, currencies, issues = {}, {}, set(), []
     for position, number in enumerate(numbers, 1):
         lines = _lines(pages[number - 1])
         marker = _PAGE.search("\n".join(lines))
-        if marker and (int(marker[1]) != position or marker[2] and int(marker[2]) != len(numbers)):
+        if marker and (int(marker[1]) != position or (marker[2] and int(marker[2]) != len(numbers))):
             issues.append(f"Page {number}: incomplete page sequence.")
-        slots = sum("|" in line and line.casefold() not in _DISCOUNTS
-                    and not line.casefold().startswith("subtotal") for line in lines)
+        slots = sum(
+            "|" in line and line.casefold() not in _DISCOUNTS and not line.casefold().startswith("subtotal")
+            for line in lines
+        )
         if any(_DESCRIPTION_CONTINUED.match(line) for line in lines):
             slots += 1
         no_items = any(re.match(r"^terms (and|&) conditions\b", line, re.I) for line in lines)
@@ -358,17 +416,23 @@ def table_context(pages, numbers):
             if key == "CURRENCY":
                 currencies.add(value.split()[0].upper())
             if key in _ADJUSTMENTS:
-                if not TYPED_DECIMAL.fullmatch(value) or key in amounts and amounts[key]["value"] != value:
+                if not TYPED_DECIMAL.fullmatch(value) or (key in amounts and amounts[key]["value"] != value):
                     issues.append(f"Page {number}: invalid or conflicting {key}.")
                 else:
                     amounts.setdefault(key, {"value": value, "page": number})
     if len(currencies) > 1:
         issues.append("Conflicting document currencies.")
-    return {"minimum": minimum, "adjustments": amounts, "issues": issues,
-            "currency": next(iter(currencies)) if len(currencies) == 1 else None}
+    return {
+        "minimum": minimum,
+        "adjustments": amounts,
+        "issues": issues,
+        "currency": next(iter(currencies)) if len(currencies) == 1 else None,
+    }
 
 
-def _rows(lines, number, kind, issues):
+def _rows(
+    lines: list[str | Any], number: int, kind: str, issues: list[str | Any]
+) -> Iterator[dict[str, str | None | int]]:
     quantity = "INVOICED_QUANTITY" if kind == "Invoice" else "ORDERED_QUANTITY"
     currency = next((value.split()[0] for key, value in _labels(lines) if key == "CURRENCY"), None)
     discount = None
@@ -380,30 +444,41 @@ def _rows(lines, number, kind, issues):
         if line.casefold().startswith("subtotal"):
             discount = None
             continue
-        if index == description_index or "|" not in line and (not discount or ":" in line):
+        if index == description_index or ("|" not in line and (not discount or ":" in line)):
             continue
         parts = [part.strip() for part in line.split("|")]
         if not discount or len(parts) != 8 or not parts[0].isdigit():
             issues.append("uncertain_row")
             continue
         row = dict.fromkeys(ROW_FIELDS)
-        row.update(page=number, LINE_NUMBER=parts[0], INTERNAL_PRODUCT_NUMBER=parts[1],
-                   VENDOR_ITEM_NUMBER=parts[2], UOM=parts[4], CURRENCY=currency)
-        for field, column in ((quantity, 3), ("UNIT_PRICE", 5), (discount, 6),
-                              ("LINE_AMOUNT", 7)):
+        row.update(
+            page=number,
+            LINE_NUMBER=parts[0],
+            INTERNAL_PRODUCT_NUMBER=parts[1],
+            VENDOR_ITEM_NUMBER=parts[2],
+            UOM=parts[4],
+            CURRENCY=currency,
+        )
+        for field, column in ((quantity, 3), ("UNIT_PRICE", 5), (discount, 6), ("LINE_AMOUNT", 7)):
             if TYPED_DECIMAL.fullmatch(parts[column]):
                 row[field] = parts[column]
             elif field != discount or parts[column] not in ("", "-"):
                 issues.append("uncertain_row")
         description = lines[index + 1] if index + 1 < len(lines) else ""
-        if (description and "|" not in description and ":" not in description
-                and not description.casefold().startswith("subtotal")):
+        if (
+            description
+            and "|" not in description
+            and ":" not in description
+            and not description.casefold().startswith("subtotal")
+        ):
             row["DESCRIPTION"] = description
             description_index = index + 1
         yield row
 
 
-def extract(pages, numbers, forced_type=None):
+def extract(
+    pages: list[dict[str, str | list[str] | int]], numbers: list[int], forced_type: str | None = None
+) -> dict[str, Any]:
     """Extract one proposed or corrected group, preserving the supplied page order."""
     numbers = list(numbers)
     if len(set(numbers)) != len(numbers) or any(not 1 <= n <= len(pages) for n in numbers):
@@ -456,9 +531,11 @@ def extract(pages, numbers, forced_type=None):
                 issues.append(f"placeholder_{key.lower()}")
                 conflicts.add(key)
                 continue
-            elif ((key == "DOC_DATE" and not valid_date(value))
-                  or (key in {"DOC_ID", "BOL_NUMBER", "SHIPMENT_NO"} and not valid_identifier(value))
-                  or len(value) > 1000):
+            elif (
+                (key == "DOC_DATE" and not valid_date(value))
+                or (key in {"DOC_ID", "BOL_NUMBER", "SHIPMENT_NO"} and not valid_identifier(value))
+                or len(value) > 1000
+            ):
                 issues.append(f"invalid_{key.lower()}")
                 conflicts.add(key)
                 continue
@@ -492,6 +569,13 @@ def extract(pages, numbers, forced_type=None):
         if not value and key != "DOC_TYPE":
             name = {"PO_NUMBER": "po", "DOC_DATE": "date", "VENDOR_NAME": "vendor"}.get(key, key.lower())
             issues.append(f"missing_required_{name}")
-    return {"doc_type": kind, "headers": headers, "rows": rows,
-            "issues": list(dict.fromkeys(issues)), "evidence": evidence,
-            "observations": observations, "pages": numbers, "row_evidence": row_evidence}
+    return {
+        "doc_type": kind,
+        "headers": headers,
+        "rows": rows,
+        "issues": list(dict.fromkeys(issues)),
+        "evidence": evidence,
+        "observations": observations,
+        "pages": numbers,
+        "row_evidence": row_evidence,
+    }

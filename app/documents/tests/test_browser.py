@@ -18,31 +18,37 @@ from documents.models import Source
 class BrowserTests(StaticLiveServerTestCase):
     host = "127.0.0.1"
 
-    def test_upload_review_and_export(self):
+    def test_upload_review_and_export(self) -> None:
         password = secrets.token_urlsafe(32)
         user = get_user_model().objects.create_user("reviewer", password=password)
-        user.user_permissions.set(Permission.objects.filter(
-            content_type__app_label="documents", codename__in=["view_document", "change_document"],
-        ))
+        user.user_permissions.set(
+            Permission.objects.filter(
+                content_type__app_label="documents",
+                codename__in=["view_document", "change_document"],
+            )
+        )
         viewer = get_user_model().objects.create_user("observer", password=password)
-        viewer.user_permissions.add(Permission.objects.get(
-            content_type__app_label="documents", codename="view_document"))
+        viewer.user_permissions.add(
+            Permission.objects.get(content_type__app_label="documents", codename="view_document")
+        )
         with subprocess.Popen(
             ["node", "browser.cjs", self.live_server_url],
             cwd=settings.BASE_DIR,
             env={**os.environ, "LAB_BROWSER_PASSWORD": password},
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
         ) as browser:
             try:
-                self.assertEqual(browser.stdout.readline().strip(), "uploaded")
+                assert browser.stdout.readline().strip() == "uploaded"
                 call_command("worker", once=True)
                 Source.objects.get(filename="exceptions.pdf").viewers.add(viewer)
                 browser.communicate("processed\n", timeout=120)
-                self.assertEqual(browser.returncode, 0)
+                assert browser.returncode == 0
                 corrected = Source.objects.get(filename="exceptions.pdf").documents.get(active=True, pages=[1])
-                self.assertEqual(corrected.state, "Indexed")
-                self.assertEqual(corrected.links.get(reviewed=True).key, "000345-A")
-                self.assertEqual(corrected.event_set.get(action="approve").before["headers"]["PO_NUMBER"], [])
+                assert corrected.state == "Indexed"
+                assert corrected.links.get(reviewed=True).key == "000345-A"
+                assert corrected.event_set.get(action="approve").before["headers"]["PO_NUMBER"] == []
             finally:
                 if browser.poll() is None:
                     browser.kill()

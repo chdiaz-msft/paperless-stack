@@ -3,16 +3,18 @@
 Never retry a submission automatically: a timeout can follow a successful ingest.
 """
 
+from typing import Any
 from urllib.parse import urlsplit
 
 import requests
+from requests.models import Response
 
 
 class PaperlessError(RuntimeError):
     """A safe error code, without response bodies, credentials or document data."""
 
 
-def _id(value) -> int:
+def _id(value: str | int | None) -> int:
     if isinstance(value, str) and value.isascii() and value.isdecimal():
         value = int(value)
     if type(value) is not int or value <= 0:
@@ -20,7 +22,7 @@ def _id(value) -> int:
     return value
 
 
-def _failure(message) -> str:
+def _failure(message: str) -> str:
     text = str(message).lower()
     if "trash" in text:
         return "trash"
@@ -30,22 +32,27 @@ def _failure(message) -> str:
 
 
 class Client:
-    def __init__(self, url, token):
+    def __init__(self, url: str, token: str) -> None:
         base = urlsplit(url)
-        if (base.scheme not in ("http", "https") or not base.hostname
-                or base.username is not None or base.query or base.fragment
-                or not token or any(c.isspace() for c in token)):
+        if (
+            base.scheme not in ("http", "https")
+            or not base.hostname
+            or base.username is not None
+            or base.query
+            or base.fragment
+            or not token
+            or any(c.isspace() for c in token)
+        ):
             raise ValueError("Invalid Paperless configuration")
         self._base = url.rstrip("/") + "/api/"
         self._session = requests.Session()
         self._session.trust_env = False
         self._session.headers["Authorization"] = f"Token {token}"
 
-    def _request(self, method, path, **kwargs):
+    def _request(self, method: str, path: str, **kwargs) -> Response:
         try:
             response = self._session.request(
-                method, self._base + path, timeout=(5, 60),
-                allow_redirects=False, **kwargs
+                method, self._base + path, timeout=(5, 60), allow_redirects=False, **kwargs
             )
         except requests.Timeout:
             raise PaperlessError("timeout") from None
@@ -59,7 +66,7 @@ class Client:
             raise PaperlessError(f"http_{response.status_code}")
         return response
 
-    def _json(self, method, path, **kwargs):
+    def _json(self, method: str, path: str, **kwargs) -> Any:
         response = self._request(method, path, **kwargs)
         try:
             return response.json()
@@ -68,14 +75,15 @@ class Client:
 
     def upload(self, pdf: bytes, filename: str) -> str:
         task_id = self._json(
-            "POST", "documents/post_document/",
+            "POST",
+            "documents/post_document/",
             files={"document": (filename, pdf, "application/pdf")},
         )
         if not isinstance(task_id, str) or not task_id.strip():
             raise PaperlessError("missing_task_id")
         return task_id
 
-    def task(self, task_id) -> dict:
+    def task(self, task_id: str) -> dict:
         rows = self._json("GET", "tasks/", params={"task_id": task_id})
         if isinstance(rows, dict):
             rows = rows.get("results")
@@ -99,25 +107,23 @@ class Client:
             raise PaperlessError("unknown_task_status")
         return result
 
-    def original(self, document_id) -> bytes:
-        response = self._request(
-            "GET", f"documents/{_id(document_id)}/download/", params={"original": "true"}
-        )
+    def original(self, document_id: int) -> bytes:
+        response = self._request("GET", f"documents/{_id(document_id)}/download/", params={"original": "true"})
         if b"%PDF-" not in response.content[:1024]:
             raise PaperlessError("invalid_pdf")
         return response.content
 
-    def detail(self, document_id) -> dict:
+    def detail(self, document_id: int) -> dict:
         doc_id = _id(document_id)
         doc = self._json("GET", f"documents/{doc_id}/", params={"full_perms": "true"})
         if not isinstance(doc, dict) or _id(doc.get("id")) != doc_id:
             raise PaperlessError("invalid_response")
         return doc
 
-    def update(self, document_id, payload: dict):
+    def update(self, document_id: int, payload: dict) -> None:
         self._request("PATCH", f"documents/{_id(document_id)}/", json=payload)
 
-    def allowed(self, document_id, username: str, change: bool = False) -> bool:
+    def allowed(self, document_id: int, username: str, change: bool = False) -> bool:
         """Require an exact active user and a direct grant, not service access."""
         if not isinstance(username, str) or not username.strip():
             return False
@@ -132,8 +138,6 @@ class Client:
             user_id = _id(matches[0]["id"])
             permissions = self.detail(document_id)["permissions"]
             grants = permissions["change" if change else "view"]["users"]
-            return isinstance(grants, list) and any(
-                type(grant) is int and grant == user_id for grant in grants
-            )
+            return isinstance(grants, list) and any(type(grant) is int and grant == user_id for grant in grants)
         except (PaperlessError, KeyError, TypeError, ValueError):
             return False

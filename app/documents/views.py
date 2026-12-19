@@ -11,13 +11,25 @@ from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET, require_POST, require_http_methods
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from . import extraction
 from .access import editable, restricted_sources, sources, visible
 from .models import Batch, Document, Event, Projection, Source, Upload
-from .processing import (NUMERIC, ROW_FIELDS, ROW_TYPES, StaleProposal, apply_values, checked_proposal,
-                         eligibility, group, match_rows, row_changes, run, snapshot)
+from .processing import (
+    NUMERIC,
+    ROW_FIELDS,
+    ROW_TYPES,
+    StaleProposal,
+    apply_values,
+    checked_proposal,
+    eligibility,
+    group,
+    match_rows,
+    row_changes,
+    run,
+    snapshot,
+)
 from .search import related
 from .sync import _derived
 
@@ -46,21 +58,33 @@ def intake(request):
                             raise OSError("Incomplete upload")
                         with transaction.atomic():
                             upload.source, created = Source.objects.get_or_create(
-                                owner=request.user, sha256=hashlib.sha256(data).hexdigest(),
-                                defaults={"filename": file.name, "data": data})
+                                owner=request.user,
+                                sha256=hashlib.sha256(data).hexdigest(),
+                                defaults={"filename": file.name, "data": data},
+                            )
                         upload.outcome = "Received" if created else "Exact duplicate"
                     except (DatabaseError, OSError):
                         upload.source = None
                         upload.outcome = "Failed: original not preserved. Upload again."
                 upload.save()
         return redirect("intake")
-    uploads = (Upload.objects.select_related("source").defer("source__data", "source__analysis")
-               .exclude(source_id__in=restricted_sources(request.user))
-               .prefetch_related(Prefetch("source__documents",
-                                          queryset=Document.objects.filter(active=True).order_by("group_position"),
-                                          to_attr="current")))
-    batches = (Batch.objects.filter(owner=request.user).order_by("-created_at")
-               .prefetch_related(Prefetch("uploads", queryset=uploads)))
+    uploads = (
+        Upload.objects.select_related("source")
+        .defer("source__data", "source__analysis")
+        .exclude(source_id__in=restricted_sources(request.user))
+        .prefetch_related(
+            Prefetch(
+                "source__documents",
+                queryset=Document.objects.filter(active=True).order_by("group_position"),
+                to_attr="current",
+            )
+        )
+    )
+    batches = (
+        Batch.objects.filter(owner=request.user)
+        .order_by("-created_at")
+        .prefetch_related(Prefetch("uploads", queryset=uploads))
+    )
     for batch in batches:
         unique = {item.source_id: item.source for item in batch.uploads.all() if item.source_id}
         batch.source_count = len(unique)
@@ -75,8 +99,12 @@ def intake(request):
 def retry(request, pk):
     allowed = Source.objects.exclude(pk__in=restricted_sources(request.user))
     source = get_object_or_404(allowed.select_for_update(), pk=pk, owner=request.user, state="Failed")
-    Event.objects.create(source=source, actor=request.user.username, action="Retry",
-                         before={"error": source.error, "attempts": source.attempts})
+    Event.objects.create(
+        source=source,
+        actor=request.user.username,
+        action="Retry",
+        before={"error": source.error, "attempts": source.attempts},
+    )
     source.state, source.error, source.attempts, source.lease = "Received", "", 0, None
     source.save(update_fields=["state", "error", "attempts", "lease"])
     return redirect("intake")
@@ -92,15 +120,29 @@ def original(request, pk):
 
 
 def retryable(doc, job):
-    if (not job or job.state != "Failed" or doc.sync_state != "Failed"
-            or doc.state != "Indexed" or doc.candidate or doc.issues):
+    if (
+        not job
+        or job.state != "Failed"
+        or doc.sync_state != "Failed"
+        or doc.state != "Indexed"
+        or doc.candidate
+        or doc.issues
+    ):
         return False
     # Never repeat a possibly accepted upload. Poll an existing task, patch a
     # known document, or retry a failure known to precede submission.
-    return (job.error not in {"duplicate", "trash", "upload_uncertain", "reconcile_prior_upload",
-                              "original_mismatch", "task_failed"} and
-            bool(job.task_id or doc.paperless_id or job.error in {
-                "unmapped_identity", "unmapped_operator", "owner_access_denied"}))
+    return job.error not in {
+        "duplicate",
+        "trash",
+        "upload_uncertain",
+        "reconcile_prior_upload",
+        "original_mismatch",
+        "task_failed",
+    } and bool(
+        job.task_id
+        or doc.paperless_id
+        or job.error in {"unmapped_identity", "unmapped_operator", "owner_access_denied"}
+    )
 
 
 def payload(doc, user):
@@ -109,28 +151,56 @@ def payload(doc, user):
     job = Projection.objects.filter(document=doc, revision=doc.revision).first()
     retired = doc.source.documents.filter(active=False).order_by("-grouping_revision").prefetch_related("lines")
     return {
-        **current, "id": str(doc.pk), "filename": doc.source.filename,
+        **current,
+        "id": str(doc.pk),
+        "filename": doc.source.filename,
         "url": reverse("review", args=[doc.pk]),
         "grouping_revision": doc.grouping_revision,
-        "retired": [{"id": str(d.pk), "revision": d.grouping_revision, "pages": d.pages,
-                     "doc_type": d.doc_type, "headers": d.headers,
-                     "rows": [line.cells for line in d.lines.all()]} for d in retired],
+        "retired": [
+            {
+                "id": str(d.pk),
+                "revision": d.grouping_revision,
+                "pages": d.pages,
+                "doc_type": d.doc_type,
+                "headers": d.headers,
+                "rows": [line.cells for line in d.lines.all()],
+            }
+            for d in retired
+        ],
         "page_issues": {str(n): page.get("issues", []) for n, page in enumerate(doc.source.analysis, 1)},
-        "ocr": {str(n): page["text"] for n, page in enumerate(doc.source.analysis, 1)
-                if page.get("method") == "offline_ocr"},
+        "ocr": {
+            str(n): page["text"] for n, page in enumerate(doc.source.analysis, 1) if page.get("method") == "offline_ocr"
+        },
         "numeric": sorted(NUMERIC),
         "eligibility": eligibility(doc, current["rows"]),
         "table": extraction.table_context(doc.source.analysis, doc.pages) if doc.doc_type in ROW_TYPES else None,
-        "revision": doc.revision, "source_revision": doc.source.revision,
+        "revision": doc.revision,
+        "source_revision": doc.source.revision,
         "pdf_url": reverse("original", args=[doc.source_id]),
-        "page_count": len(doc.source.analysis), "sync_state": job.state if job else doc.sync_state,
-        "sync_error": job.error if job else "", "can_retry": retryable(doc, job),
-        "groups": list(doc.source.documents.filter(active=True).order_by("group_position").values_list("pages", flat=True)),
-        "types": list(extraction.REQUIRED), "required": extraction.REQUIRED, "row_fields": ROW_FIELDS,
-        "candidate": doc.candidate, "can_edit": editable(doc, user), "related": related(doc, user),
-        "history": [{"actor": e.actor, "time": e.created_at.isoformat(), "action": e.action,
-                     "note": e.after.get("note", "") if isinstance(e.after, dict) else "",
-                     "before": e.before, "after": e.after} for e in history],
+        "page_count": len(doc.source.analysis),
+        "sync_state": job.state if job else doc.sync_state,
+        "sync_error": job.error if job else "",
+        "can_retry": retryable(doc, job),
+        "groups": list(
+            doc.source.documents.filter(active=True).order_by("group_position").values_list("pages", flat=True)
+        ),
+        "types": list(extraction.REQUIRED),
+        "required": extraction.REQUIRED,
+        "row_fields": ROW_FIELDS,
+        "candidate": doc.candidate,
+        "can_edit": editable(doc, user),
+        "related": related(doc, user),
+        "history": [
+            {
+                "actor": e.actor,
+                "time": e.created_at.isoformat(),
+                "action": e.action,
+                "note": e.after.get("note", "") if isinstance(e.after, dict) else "",
+                "before": e.before,
+                "after": e.after,
+            }
+            for e in history
+        ],
     }
 
 
@@ -147,9 +217,14 @@ def edit(doc, user, form):
         job = Projection.objects.select_for_update().filter(document=doc, revision=doc.revision).first()
         if not retryable(doc, job) or not eligibility(doc, before["rows"])["eligible"]:
             raise ValueError("This sync cannot be retried. Check the current revision and reconcile the repository.")
-        Event.objects.create(source=doc.source, document=doc, actor=user.username, action=action,
-                             before={"state": job.state, "error": job.error, "attempts": job.attempts},
-                             after={"state": "Pending", "revision": doc.revision, "note": note})
+        Event.objects.create(
+            source=doc.source,
+            document=doc,
+            actor=user.username,
+            action=action,
+            before={"state": job.state, "error": job.error, "attempts": job.attempts},
+            after={"state": "Pending", "revision": doc.revision, "note": note},
+        )
         job.state, job.error = "Pending", ""
         job.save(update_fields=["state", "error"])
         doc.sync_state = "Pending"
@@ -180,24 +255,34 @@ def edit(doc, user, form):
             raise ValueError("Accept or discard the pending proposal first.")
         if doc.doc_type != kind:
             raise ValueError("Rerun extraction after changing the document type.")
-        result = {"headers": json.loads(form.get("headers", "")), "rows": json.loads(form.get("rows", "")),
-                  "doc_type": kind, "issues": doc.extraction_issues,
-                  "evidence": doc.evidence}
+        result = {
+            "headers": json.loads(form.get("headers", "")),
+            "rows": json.loads(form.get("rows", "")),
+            "doc_type": kind,
+            "issues": doc.extraction_issues,
+            "evidence": doc.evidence,
+        }
         apply_values(doc, result, action == "approve", note)
     else:
         raise ValueError("Action unavailable for this revision.")
     doc.save()
     doc.source.revision += 1
     doc.source.save(update_fields=["revision"])
-    after = {**snapshot(doc), "note": note, "proposal": doc.candidate,
-             "revision": doc.revision, "sync_state": doc.sync_state}
+    after = {
+        **snapshot(doc),
+        "note": note,
+        "proposal": doc.candidate,
+        "revision": doc.revision,
+        "sync_state": doc.sync_state,
+    }
     if action in ("save", "approve"):
         after["submitted_headers"] = result["headers"]
     if action in ("save", "approve", "accept"):
         submitted = proposal if action == "accept" else result
         after["row_changes"] = row_changes(before["rows"], submitted["rows"], after["rows"])
-    Event.objects.create(source=doc.source, document=doc, actor=user.username, action=action,
-                         before=before, after=after)
+    Event.objects.create(
+        source=doc.source, document=doc, actor=user.username, action=action, before=before, after=after
+    )
     return doc
 
 
@@ -227,10 +312,13 @@ def review(request, pk):
                 return HttpResponse(message, status=409)
             if not editable(doc, request.user):
                 raise PermissionDenied
-            if (str(doc.revision) != request.POST.get("revision") or
-                    str(source.revision) != request.POST.get("source_revision")):
-                raise StaleProposal(f"Another edit was saved. Current revision: {doc.revision}; "
-                                    f"source revision: {source.revision}. Refresh before continuing.")
+            if str(doc.revision) != request.POST.get("revision") or str(source.revision) != request.POST.get(
+                "source_revision"
+            ):
+                raise StaleProposal(
+                    f"Another edit was saved. Current revision: {doc.revision}; "
+                    f"source revision: {source.revision}. Refresh before continuing."
+                )
             target = edit(doc, request.user, request.POST)
     except StaleProposal as error:
         if as_json:

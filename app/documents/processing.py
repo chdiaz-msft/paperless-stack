@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, prefetch_related_objects
 from django.utils import timezone
 
 from . import extraction
@@ -19,7 +19,11 @@ from .models import Document, Event, Line, POReference, Projection, Run, Source,
 ROW_TYPES = ("Purchase Order", "Invoice")
 ROW_FIELDS = tuple(k for k in extraction.ROW_FIELDS if k != "RECEIVED_QUANTITY")
 NUMERIC = {key for key in ROW_FIELDS if key.endswith("_QUANTITY")} | {
-    "UNIT_PRICE", "LINE_AMOUNT", "DISCOUNT_AMOUNT", "DISCOUNT_PERCENT", "LINE_WEIGHT",
+    "UNIT_PRICE",
+    "LINE_AMOUNT",
+    "DISCOUNT_AMOUNT",
+    "DISCOUNT_PERCENT",
+    "LINE_WEIGHT",
 }
 VERSION = "embedded-text-v3/schema-3"
 
@@ -31,15 +35,30 @@ class StaleProposal(ValueError):
 def snapshot(doc):
     lines = list(doc.lines.all())
     return {
-        "doc_type": doc.doc_type, "headers": doc.headers, "state": doc.state,
-        "issues": doc.issues, "evidence": doc.evidence, "pages": doc.pages,
-        "po_links": list(doc.links.order_by("pk").values("key", "page", "origin", "reviewed")),
+        "doc_type": doc.doc_type,
+        "headers": doc.headers,
+        "state": doc.state,
+        "issues": doc.issues,
+        "evidence": doc.evidence,
+        "pages": doc.pages,
+        "po_links": [
+            {"key": link.key, "page": link.page, "origin": link.origin, "reviewed": link.reviewed}
+            for link in sorted(doc.links.all(), key=lambda link: link.pk)
+        ],
         "rows": [dict(line.cells, page=line.page, id=str(line.pk)) for line in lines],
-        "row_details": {str(line.pk): {
-            "position": line.position, "pages": line.pages, "evidence": line.evidence,
-            "overrides": line.overrides, "parents": line.parents, "reviewed": line.reviewed,
-            "run_id": str(line.run_id) if line.run_id else None, "confidence": dict.fromkeys(ROW_FIELDS),
-        } for line in lines},
+        "row_details": {
+            str(line.pk): {
+                "position": line.position,
+                "pages": line.pages,
+                "evidence": line.evidence,
+                "overrides": line.overrides,
+                "parents": line.parents,
+                "reviewed": line.reviewed,
+                "run_id": str(line.run_id) if line.run_id else None,
+                "confidence": dict.fromkeys(ROW_FIELDS),
+            }
+            for line in lines
+        },
     }
 
 
@@ -63,8 +82,11 @@ def _identity(value):
 
 def _receiver(value):
     identity = f" {_identity(value)} "
-    return any(f" {key} " in identity for name in (*settings.LAB_RECEIVER_NAMES, "Synthetic Deploying Organization")
-               if (key := _identity(name)))
+    return any(
+        f" {key} " in identity
+        for name in (*settings.LAB_RECEIVER_NAMES, "Synthetic Deploying Organization")
+        if (key := _identity(name))
+    )
 
 
 def _vendor(value):
@@ -74,8 +96,7 @@ def _vendor(value):
         return None, "The receiving organization is not a vendor."
     # Only explicitly provisioned, exact aliases are trusted; never learn from OCR or edits.
     trusted = list(VendorAlias.objects.values_list("alias", "canonical"))
-    aliases = {canonical.strip() for alias, canonical in trusted
-               if alias.strip().casefold() == value.casefold()}
+    aliases = {canonical.strip() for alias, canonical in trusted if alias.strip().casefold() == value.casefold()}
     if len(aliases) > 1:
         return None, "Ambiguous vendor alias."
     canonical = clean(aliases.pop()) if aliases else value
@@ -83,8 +104,9 @@ def _vendor(value):
         return None, "Invalid vendor alias."
     if _receiver(canonical):
         return None, "The receiving organization is not a vendor."
-    if any(alias.strip().casefold() == canonical.casefold() and target.strip() != canonical
-           for alias, target in trusted):
+    if any(
+        alias.strip().casefold() == canonical.casefold() and target.strip() != canonical for alias, target in trusted
+    ):
         return None, "Ambiguous vendor alias."
     return canonical, None
 
@@ -93,8 +115,11 @@ def prepare_headers(doc, values):
     if doc.doc_type and doc.doc_type not in extraction.REQUIRED:
         raise ValueError("Unsupported document type.")
     required = extraction.REQUIRED.get(doc.doc_type, ("PO_NUMBER", "VENDOR_NAME", "DOC_DATE"))
-    if (not isinstance(values, dict) or set(values) - {"DOC_TYPE"} != set(required)
-            or ("DOC_TYPE" in values and values["DOC_TYPE"] != (doc.doc_type or None))):
+    if (
+        not isinstance(values, dict)
+        or set(values) - {"DOC_TYPE"} != set(required)
+        or ("DOC_TYPE" in values and values["DOC_TYPE"] != (doc.doc_type or None))
+    ):
         raise ValueError("Unexpected fields for this type.")
     headers = {k: clean(values.get(k)) for k in required if k != "PO_NUMBER"}
     keys = values.get("PO_NUMBER", [])
@@ -134,9 +159,12 @@ def _lineage(rows, existing):
             raise ValueError("Unexpected row data.")
         key = row.get("id")
         parents = row.get("parents", [] if key is None else [key])
-        if (not isinstance(parents, list) or any(not isinstance(p, str) or p not in existing for p in parents)
-                or len(set(parents)) != len(parents)
-                or key is not None and (not isinstance(key, str) or key not in parents or key in used)):
+        if (
+            not isinstance(parents, list)
+            or any(not isinstance(p, str) or p not in existing for p in parents)
+            or len(set(parents)) != len(parents)
+            or (key is not None and (not isinstance(key, str) or key not in parents or key in used))
+        ):
             raise ValueError("Unknown or repeated row ID.")
         if key:
             used.add(key)
@@ -160,7 +188,12 @@ def _validate_totals(doc, lines, table):
     with localcontext() as context:
         context.prec = 80
         charges = sum(Decimal(item["value"]) for item in table["adjustments"].values())
-        if amounts and None not in amounts and doc.total_amount is not None and sum(amounts) + charges != doc.total_amount:
+        if (
+            amounts
+            and None not in amounts
+            and doc.total_amount is not None
+            and sum(amounts) + charges != doc.total_amount
+        ):
             errors.append("Check line total against charges, tax, freight and rounding.")
     return errors
 
@@ -169,9 +202,14 @@ def _provenance(doc, row, key, cells, parents, run_id, position, evidence):
     page = row["page"]
     if run_id:
         fields = evidence[position - 1] if evidence is not None else {}
-        if (not isinstance(fields, dict) or any(k not in cells or not cells[k] or not isinstance(ps, list)
-                or not ps or any(type(p) is not int or p not in doc.pages for p in ps)
-                for k, ps in fields.items())):
+        if not isinstance(fields, dict) or any(
+            k not in cells
+            or not cells[k]
+            or not isinstance(ps, list)
+            or not ps
+            or any(type(p) is not int or p not in doc.pages for p in ps)
+            for k, ps in fields.items()
+        ):
             raise ValueError("Invalid cell evidence.")
         pages = {page, *(p for ps in fields.values() for p in ps)}
         return fields, [], {p: [f"{run_id}:{position}"] for p in pages}
@@ -180,9 +218,12 @@ def _provenance(doc, row, key, cells, parents, run_id, position, evidence):
     pages = {page, *(p for parent in retained for p in parent.pages)}
     if "pages" in row:
         assigned = row["pages"]
-        if (not isinstance(assigned, list) or page not in assigned
-                or any(type(p) is not int or p not in doc.pages for p in assigned)
-                or assigned != [p for p in doc.pages if p in assigned]):
+        if (
+            not isinstance(assigned, list)
+            or page not in assigned
+            or any(type(p) is not int or p not in doc.pages for p in assigned)
+            or assigned != [p for p in doc.pages if p in assigned]
+        ):
             raise ValueError("Assign unique source pages in document order.")
         pages = set(assigned)
     fields, overrides = {}, []
@@ -191,12 +232,15 @@ def _provenance(doc, row, key, cells, parents, run_id, position, evidence):
         refs = {p for parent in matches for p in parent.evidence.get("fields", {}).get(field, [])}
         if refs and refs <= pages:
             fields[field] = [p for p in doc.pages if p in refs]
-        elif (any(field in parent.overrides for parent in matches)
-              or not matches and (value or any(parent.cells.get(field) for parent in parents))):
+        elif any(field in parent.overrides for parent in matches) or (
+            not matches and (value or any(parent.cells.get(field) for parent in parents))
+        ):
             overrides.append(field)
     # Children from one split share coverage; merging preserves the union of printed slots.
-    slots = {p: sorted({s for parent in retained for s in parent.evidence.get("slots", {}).get(str(p), [])})
-             or [key] for p in pages}
+    slots = {
+        p: sorted({s for parent in retained for s in parent.evidence.get("slots", {}).get(str(p), [])}) or [key]
+        for p in pages
+    }
     return fields, overrides, slots
 
 
@@ -207,7 +251,10 @@ def prepare_lines(doc, rows, *, run_id=None, evidence=None, reviewed=False):
         return [], [], []
     if evidence is not None and (not isinstance(evidence, list) or len(evidence) != len(rows)):
         raise ValueError("Incomplete row evidence.")
-    existing = {str(line.pk): line for line in doc.lines.all()}
+    # Existing lines are only reachable through a row's "id" or "parents"; skip the
+    # query otherwise (e.g. freshly grouped documents) to avoid an N+1 in group().
+    linked = any(isinstance(row, dict) and {"id", "parents"} & row.keys() for row in rows)
+    existing = {str(line.pk): line for line in doc.lines.all()} if linked else {}
     sources = _lineage(rows, existing)
     errors, missing, lines = [], [], []
     table = extraction.table_context(doc.source.analysis, doc.pages)
@@ -248,12 +295,23 @@ def prepare_lines(doc, rows, *, run_id=None, evidence=None, reviewed=False):
         for p, values in slots.items():
             coverage[str(p)].update(values)
         ancestry = ids if "parents" in row else old.parents if old else []
-        lines.append(Line(pk=key, document=doc, position=position, page=page, cells=cells,
-                          pages=[p for p in doc.pages if p in slots], parents=ancestry,
-                          run_id=run_id or (parents[0].run_id if parents else None),
-                          evidence={"fields": fields, "slots": slots}, overrides=overrides, reviewed=reviewed,
-                          search_text=" ".join(v for v in cells.values() if v),
-                          **{k.lower(): v for k, v in numbers.items()}))
+        lines.append(
+            Line(
+                pk=key,
+                document=doc,
+                position=position,
+                page=page,
+                cells=cells,
+                pages=[p for p in doc.pages if p in slots],
+                parents=ancestry,
+                run_id=run_id or (parents[0].run_id if parents else None),
+                evidence={"fields": fields, "slots": slots},
+                overrides=overrides,
+                reviewed=reviewed,
+                search_text=" ".join(v for v in cells.values() if v),
+                **{k.lower(): v for k, v in numbers.items()},
+            )
+        )
     for page, minimum in table["minimum"].items():
         if len(coverage[page]) < minimum:
             missing.append(f"Page {page}: incomplete line item coverage.")
@@ -274,13 +332,18 @@ def eligibility(doc, rows):
         blockers.extend(errors + missing)
     except ValueError as error:
         blockers.append(str(error))
-    return {"blockers": blockers, "can_approve": not blockers,
-            "requires_note": bool(doc.issues),
-            "eligible": not blockers and not doc.issues and doc.state == "Indexed"
-                        and not doc.lines.filter(reviewed=False).exists()}
+    return {
+        "blockers": blockers,
+        "can_approve": not blockers,
+        "requires_note": bool(doc.issues),
+        "eligible": not blockers
+        and not doc.issues
+        and doc.state == "Indexed"
+        and not doc.lines.filter(reviewed=False).exists(),
+    }
 
 
-def match_rows(proposal, matches, deleted, saved):
+def match_rows(proposal, matches, deleted, saved) -> None:
     if not isinstance(matches, list) or len(matches) != len(proposal["rows"]):
         raise ValueError("Match every proposed row or explicitly mark it new.")
     matched = set()
@@ -297,8 +360,12 @@ def match_rows(proposal, matches, deleted, saved):
                 matched.add(match)
         else:
             raise ValueError("Invalid row correspondence.")
-    if (not isinstance(deleted, list) or not all(isinstance(p, str) for p in deleted)
-            or len(set(deleted)) != len(deleted) or set(deleted) != set(saved) - matched):
+    if (
+        not isinstance(deleted, list)
+        or not all(isinstance(p, str) for p in deleted)
+        or len(set(deleted)) != len(deleted)
+        or set(deleted) != set(saved) - matched
+    ):
         raise ValueError("Explicitly confirm each unmatched saved row for deletion.")
 
 
@@ -320,7 +387,7 @@ def row_changes(before, submitted, after):
 
 
 @transaction.atomic
-def apply_values(doc, result, approve=False, note=""):
+def apply_values(doc, result, approve=False, note="") -> None:
     if not doc.active:
         raise StaleProposal("Document grouping is no longer active.")
     if "ambiguous_boundary" in doc.issues:
@@ -331,8 +398,9 @@ def apply_values(doc, result, approve=False, note=""):
     errors = prepare_headers(doc, result["raw_headers"] if proposed else result["headers"])
     if proposed and doc.headers != result["headers"]:
         raise StaleProposal("Vendor mapping changed. Discard the proposal and rerun extraction.")
-    lines, row_errors, missing = prepare_lines(doc, result["rows"], run_id=result.get("run_id"),
-                                               evidence=result.get("row_evidence"), reviewed=approve)
+    lines, row_errors, missing = prepare_lines(
+        doc, result["rows"], run_id=result.get("run_id"), evidence=result.get("row_evidence"), reviewed=approve
+    )
     if proposed and doc.candidate and missing:
         raise ValueError("Incomplete proposal. Keep the current rows and rerun extraction.")
     errors.extend(row_errors + missing)
@@ -341,25 +409,32 @@ def apply_values(doc, result, approve=False, note=""):
         raise ValueError(" ".join(errors))
     if approve and (warnings or doc.issues) and not note:
         raise ValueError("Explain how the review issues were resolved.")
-    doc.evidence = {key: page for key, page in result["evidence"].items()
-                    if key == "DOC_TYPE" or (doc.headers.get(key) and
-                                             (proposed or previous.get(key) == doc.headers[key]))}
+    doc.evidence = {
+        key: page
+        for key, page in result["evidence"].items()
+        if key == "DOC_TYPE" or (doc.headers.get(key) and (proposed or previous.get(key) == doc.headers[key]))
+    }
     doc.extraction_issues = result.get("source_issues", result["issues"])
     doc.issues = [] if approve else list(dict.fromkeys(errors + warnings))
     doc.state = "Indexed" if approve else "Needs review"
     mapped = doc.paperless_id or doc.source.owner.username in settings.LAB_MAPPING.get("operators", {})
-    doc.sync_state = "Local only" if not settings.LAB_REPOSITORY_URL or not mapped else (
-        "Pending" if approve else "Not published")
+    doc.sync_state = (
+        "Local only" if not settings.LAB_REPOSITORY_URL or not mapped else ("Pending" if approve else "Not published")
+    )
     doc.save()
     existing = {} if proposed else {link.key: link for link in doc.links.all()}
     links = []
     for key in doc.headers["PO_NUMBER"]:
         old = existing.get(key)
-        links.append(POReference(
-            document=doc, key=key, reviewed=approve,
-            page=old.page if old else doc.evidence.get("PO_NUMBER"),
-            origin=old.origin if old else result.get("origin", "reviewer"),
-        ))
+        links.append(
+            POReference(
+                document=doc,
+                key=key,
+                reviewed=approve,
+                page=old.page if old else doc.evidence.get("PO_NUMBER"),
+                origin=old.origin if old else result.get("origin", "reviewer"),
+            )
+        )
     doc.links.all().delete()
     POReference.objects.bulk_create(links)
     doc.lines.all().delete()
@@ -375,22 +450,33 @@ def grouping_hash(doc):
 
 def store_run(doc, result, version=VERSION, origin="extractor"):
     required = {"doc_type", "headers", "rows", "issues", "evidence", "pages"}
-    if (not isinstance(result, dict) or not required <= result.keys()
-            or result.keys() - required - {"observations", "row_evidence"}):
+    if (
+        not isinstance(result, dict)
+        or not required <= result.keys()
+        or result.keys() - required - {"observations", "row_evidence"}
+    ):
         raise ValueError("Invalid extraction response.")
     kind = result["doc_type"]
-    if (not isinstance(kind, str) or not isinstance(result["issues"], list)
-            or not all(isinstance(issue, str) for issue in result["issues"])):
+    if (
+        not isinstance(kind, str)
+        or not isinstance(result["issues"], list)
+        or not all(isinstance(issue, str) for issue in result["issues"])
+    ):
         raise ValueError("Invalid extraction response.")
-    if (result["pages"] != doc.pages or not doc.pages or not isinstance(result["evidence"], dict)
-            or any(type(page) is not int for page in result["pages"])
-            or any(type(page) is not int or page not in doc.pages for page in result["evidence"].values())):
+    if (
+        result["pages"] != doc.pages
+        or not doc.pages
+        or not isinstance(result["evidence"], dict)
+        or any(type(page) is not int for page in result["pages"])
+        or any(type(page) is not int or page not in doc.pages for page in result["evidence"].values())
+    ):
         raise ValueError("Invalid or incomplete page coverage.")
     check = Document(pk=doc.pk, doc_type=kind, pages=doc.pages, source=doc.source)
     errors = prepare_headers(check, result["headers"])
     record = Run(document=doc, version=version)
-    lines, row_errors, missing = prepare_lines(check, result["rows"], run_id=str(record.pk),
-                                               evidence=result.get("row_evidence"))
+    lines, row_errors, missing = prepare_lines(
+        check, result["rows"], run_id=str(record.pk), evidence=result.get("row_evidence")
+    )
     if any({"id", "parents", "pages"} & row.keys() for row in result["rows"]):
         raise ValueError("Extraction cannot assign row identifiers or override evidence pages.")
     fields = {"DOC_TYPE": kind, **check.headers}
@@ -399,7 +485,8 @@ def store_run(doc, result, version=VERSION, origin="extractor"):
     evidence = {k: page for k, page in result["evidence"].items() if fields[k]}
     issues = list(result["issues"])
     if not check.vendor and any(
-        _receiver(item["raw"]) for label in ("BILL TO", "SHIP TO", "VENDOR_NAME")
+        _receiver(item["raw"])
+        for label in ("BILL TO", "SHIP TO", "VENDOR_NAME")
         for item in result.get("observations", {}).get(label, [])
     ):
         issues.append("self_organization_not_vendor")
@@ -407,13 +494,20 @@ def store_run(doc, result, version=VERSION, origin="extractor"):
         if value and key not in evidence:
             issues.append(f"unverified_{key.lower()}")
     record.result = {
-        **result, "headers": check.headers, "raw_headers": result["headers"], "evidence": evidence,
+        **result,
+        "headers": check.headers,
+        "raw_headers": result["headers"],
+        "evidence": evidence,
         "issues": list(dict.fromkeys(errors + row_errors + missing + issues)),
         "row_confidence": [dict.fromkeys(ROW_FIELDS) for line in lines],
         "table": extraction.table_context(doc.source.analysis, doc.pages) if kind in ROW_TYPES else None,
-        "source_issues": issues, "confidence": dict.fromkeys(fields),
-        "run_id": str(record.pk), "revision": doc.revision, "grouping_hash": grouping_hash(doc),
-        "version": version, "origin": origin,
+        "source_issues": issues,
+        "confidence": dict.fromkeys(fields),
+        "run_id": str(record.pk),
+        "revision": doc.revision,
+        "grouping_hash": grouping_hash(doc),
+        "version": version,
+        "origin": origin,
     }
     record.save()
     return deepcopy(record.result)
@@ -421,8 +515,11 @@ def store_run(doc, result, version=VERSION, origin="extractor"):
 
 def checked_proposal(doc):
     candidate = doc.candidate
-    if (candidate.get("revision") != doc.revision or candidate.get("grouping_hash") != grouping_hash(doc)
-            or not doc.runs.filter(pk=candidate.get("run_id"), result=candidate).exists()):
+    if (
+        candidate.get("revision") != doc.revision
+        or candidate.get("grouping_hash") != grouping_hash(doc)
+        or not doc.runs.filter(pk=candidate.get("run_id"), result=candidate).exists()
+    ):
         raise StaleProposal("Stale proposal. Discard it and rerun extraction.")
     return deepcopy(candidate)
 
@@ -439,9 +536,12 @@ def run(doc, kind=None):
 
 @transaction.atomic
 def group(source, groups, actor, note=""):
-    if (not isinstance(groups, list) or not groups or
-            any(not isinstance(g, list) or not g or any(type(p) is not int for p in g) for g in groups)
-            or sorted(p for g in groups for p in g) != list(range(1, len(source.analysis) + 1))):
+    if (
+        not isinstance(groups, list)
+        or not groups
+        or any(not isinstance(g, list) or not g or any(type(p) is not int for p in g) for g in groups)
+        or sorted(p for g in groups for p in g) != list(range(1, len(source.analysis) + 1))
+    ):
         raise ValueError("Assign every page exactly once.")
     old = list(source.documents.select_for_update().filter(active=True).order_by("group_position"))
     if old and not note.strip():
@@ -450,7 +550,8 @@ def group(source, groups, actor, note=""):
     changed = [d for d in old if d.pages not in groups]
     projections = Projection.objects.select_for_update().filter(document__in=changed)
     if any(d.paperless_id for d in changed) or any(
-            job.task_id or job.attempts or job.state not in ("Pending", "Stale") for job in projections):
+        job.task_id or job.attempts or job.state not in ("Pending", "Stale") for job in projections
+    ):
         raise ValueError("Reconcile published repository documents before regrouping.")
     projections.filter(state="Pending").update(state="Stale")
     source.revision += 1
@@ -461,11 +562,13 @@ def group(source, groups, actor, note=""):
     Document.objects.filter(pk__in=[d.pk for d in changed]).update(active=False)
     current = []
     pending = []
+    extracted = []
     for position, pages in enumerate(groups):
         doc = keep.get(tuple(pages))
         if not doc:
-            doc = Document.objects.create(source=source, pages=pages, grouping_revision=source.revision,
-                                          group_position=position)
+            doc = Document.objects.create(
+                source=source, pages=pages, grouping_revision=source.revision, group_position=position
+            )
         if not old and any("ambiguous_boundary" in source.analysis[n - 1]["issues"] for n in pages):
             doc.issues = ["ambiguous_boundary", "Confirm or correct page grouping before extraction."]
             doc.save(update_fields=["issues"])
@@ -474,45 +577,65 @@ def group(source, groups, actor, note=""):
             doc.issues = []
             doc.group_position = position
             apply_values(doc, run(doc))
-            Event.objects.create(source=source, document=doc, actor="worker", action="Extracted",
-                                 after=snapshot(doc))
+            extracted.append(doc)
         elif doc.group_position != position:
             doc.group_position = position
             doc.save(update_fields=["group_position"])
         current.append(doc)
-    Event.objects.create(source=source, actor=actor, action="Grouped", before=[d.pages for d in old],
-                         after={"groups": groups, "note": note, "pending_confirmation": pending})
+    # Snapshot after the loop so every extracted document's rows load in one query.
+    prefetch_related_objects(extracted, "lines", "links")
+    for doc in extracted:
+        Event.objects.create(source=source, document=doc, actor="worker", action="Extracted", after=snapshot(doc))
+    Event.objects.create(
+        source=source,
+        actor=actor,
+        action="Grouped",
+        before=[d.pages for d in old],
+        after={"groups": groups, "note": note, "pending_confirmation": pending},
+    )
     return current
 
 
-def _fail(source, message):
+def _fail(source, message) -> None:
     source.state, source.error, source.lease = "Failed", message, None
     source.save(update_fields=["state", "error", "lease"])
-    Event.objects.create(source=source, actor="worker", action="Failed",
-                         after={"attempt": source.attempts, "error": message})
+    Event.objects.create(
+        source=source, actor="worker", action="Failed", after={"attempt": source.attempts, "error": message}
+    )
 
 
 def _leased(job):
-    return Source.objects.select_for_update().filter(
-        pk=job.pk, state="Processing", attempts=job.attempts, lease=job.lease,
-        revision=job.revision, lease__gt=timezone.now()).first()
+    return (
+        Source.objects.select_for_update()
+        .filter(
+            pk=job.pk,
+            state="Processing",
+            attempts=job.attempts,
+            lease=job.lease,
+            revision=job.revision,
+            lease__gt=timezone.now(),
+        )
+        .first()
+    )
 
 
 def _permitted(source):
-    return source.owner.is_active and source.owner.has_perms(
-        ("documents.view_document", "documents.change_document"))
+    return source.owner.is_active and source.owner.has_perms(("documents.view_document", "documents.change_document"))
 
 
-def process_one(owner=None):
+def process_one(owner=None) -> bool:
     now = timezone.now()
     with transaction.atomic():
         queue = Source.objects.select_for_update(skip_locked=True)
         if owner is not None:
             queue = queue.filter(owner=owner)
-        job = (queue
-               .filter(Q(state="Received") | Q(state="Processing", lease__lte=now)
-                       | Q(state="Processing", lease=None))
-               .order_by("created_at").first())
+        job = (
+            queue.filter(
+                Q(state="Received") | Q(state="Processing", lease__lte=now) | Q(state="Processing", lease=None)
+            )
+            .order_by("created_at")
+            .first()
+        )
         if not job:
             return False
         if job.attempts >= 3:

@@ -2,6 +2,7 @@ import json
 from unittest.mock import patch
 
 import pymupdf
+import pytest
 from django.conf import settings
 from django.contrib.auth.models import Permission, User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -18,126 +19,138 @@ FIXTURES = settings.BASE_DIR.parent / "phase1" / "fixtures"
 
 @override_settings(LAB_REPOSITORY_URL="")
 class Workflow(TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.owner = User.objects.create_user("operator")
-        self.owner.user_permissions.set(Permission.objects.filter(
-            content_type__app_label="documents", codename__in=["view_document", "change_document"]))
+        self.owner.user_permissions.set(
+            Permission.objects.filter(
+                content_type__app_label="documents", codename__in=["view_document", "change_document"]
+            )
+        )
         self.client.force_login(self.owner)
         self.data = (FIXTURES / "supplier-a.pdf").read_bytes()
         self.upload(self.data)
-        self.assertTrue(process_one())
+        assert process_one()
         self.source = Source.objects.get()
         self.order = self.source.documents.get(pages=[1, 2, 3])
 
-    def upload(self, *packets):
+    def upload(self, *packets) -> None:
         files = [SimpleUploadedFile(f"{i}.pdf", data, "application/pdf") for i, data in enumerate(packets)]
         self.assertRedirects(self.client.post("/intake/", {"pdf": files}), "/intake/")
 
     def edit(self, doc, action, **kwargs):
-        form = {"revision": doc.revision, "source_revision": doc.source.revision, "action": action,
-                "doc_type": doc.doc_type, "headers": json.dumps(doc.headers),
-                "rows": json.dumps(snapshot(doc)["rows"])}
+        form = {
+            "revision": doc.revision,
+            "source_revision": doc.source.revision,
+            "action": action,
+            "doc_type": doc.doc_type,
+            "headers": json.dumps(doc.headers),
+            "rows": json.dumps(snapshot(doc)["rows"]),
+        }
         return self.client.post(reverse("review", args=[doc.pk]), {**form, **kwargs})
 
-    def test_reupload_failure_retry_and_hash_preservation(self):
-        self.upload(self.data, b"not a pdf", (FIXTURES / "pick-original.pdf").read_bytes(),
-                    (FIXTURES / "pick-annotated.pdf").read_bytes())
+    def test_reupload_failure_retry_and_hash_preservation(self) -> None:
+        self.upload(
+            self.data,
+            b"not a pdf",
+            (FIXTURES / "pick-original.pdf").read_bytes(),
+            (FIXTURES / "pick-annotated.pdf").read_bytes(),
+        )
         while process_one():
             pass
-        self.assertEqual(Source.objects.count(), 4)
-        self.assertEqual(Upload.objects.filter(outcome="Exact duplicate").count(), 1)
-        self.assertEqual(Document.objects.count(), 10)
+        assert Source.objects.count() == 4
+        assert Upload.objects.filter(outcome="Exact duplicate").count() == 1
+        assert Document.objects.count() == 10
         failed = Source.objects.get(state="Failed")
         self.assertContains(self.client.get("/intake/"), "Unreadable PDF")
         self.client.post(reverse("retry", args=[failed.pk]))
-        self.assertTrue(process_one())
-        self.assertEqual(Source.objects.get(pk=failed.pk).state, "Failed")
-        self.assertEqual(Document.objects.count(), 10)
+        assert process_one()
+        assert Source.objects.get(pk=failed.pk).state == "Failed"
+        assert Document.objects.count() == 10
         response = self.client.get(reverse("original", args=[self.source.pk]))
-        self.assertEqual(b"".join(response.streaming_content), self.data)
+        assert b"".join(response.streaming_content) == self.data
 
-    def test_review_rerun_stale_edits_and_link_replacement(self):
+    def test_review_rerun_stale_edits_and_link_replacement(self) -> None:
         doc = self.order
         rows = snapshot(doc)["rows"]
         rows[0]["UNIT_PRICE"] = "2.0000"
-        self.edit(doc, "save", rows=json.dumps(rows),
-                  headers=json.dumps(dict(doc.headers, PO_NUMBER=["00001-X"])))
-        self.assertEqual(self.edit(doc, "approve").status_code, 409)
+        self.edit(doc, "save", rows=json.dumps(rows), headers=json.dumps(dict(doc.headers, PO_NUMBER=["00001-X"])))
+        assert self.edit(doc, "approve").status_code == 409
         doc.refresh_from_db()
-        self.assertEqual(snapshot(doc)["rows"], rows)
-        self.assertEqual(list(doc.links.values_list("key", flat=True)), ["00001-X"])
-        self.assertIn("verify amount", doc.issues[0])
+        assert snapshot(doc)["rows"] == rows
+        assert list(doc.links.values_list("key", flat=True)) == ["00001-X"]
+        assert "verify amount" in doc.issues[0]
         self.edit(doc, "rerun", doc_type="Invoice")
         doc.refresh_from_db()
-        self.assertEqual(doc.candidate["doc_type"], "Invoice")
-        self.assertEqual(doc.doc_type, "Purchase Order")
-        self.assertEqual(snapshot(doc)["rows"], rows)
+        assert doc.candidate["doc_type"] == "Invoice"
+        assert doc.doc_type == "Purchase Order"
+        assert snapshot(doc)["rows"] == rows
         self.edit(doc, "discard")
         doc.refresh_from_db()
         self.edit(doc, "approve", note="Checked against original")
         doc.refresh_from_db()
-        self.assertEqual(doc.state, "Needs review")
+        assert doc.state == "Needs review"
         rows[0]["UNIT_PRICE"] = "1.234500"
         self.edit(doc, "approve", rows=json.dumps(rows), note="Corrected against original")
         doc.refresh_from_db()
-        self.assertEqual(doc.state, "Indexed")
-        self.assertEqual(doc.event_set.get(action="save").before["rows"][0]["UNIT_PRICE"], "1.2345")
-        self.assertEqual(doc.runs.count(), 2)
+        assert doc.state == "Indexed"
+        assert doc.event_set.get(action="save").before["rows"][0]["UNIT_PRICE"] == "1.2345"
+        assert doc.runs.count() == 2
 
-    def test_no_waiver_for_empty_rows_or_missing_fields(self):
+    def test_no_waiver_for_empty_rows_or_missing_fields(self) -> None:
         self.edit(self.order, "approve", rows="[]", note="No detail")
         self.edit(self.order, "approve", headers="{}", note="Unable to read")
         self.order.refresh_from_db()
-        self.assertEqual(self.order.revision, 1)
-        self.assertEqual(self.order.state, "Needs review")
-        self.assertEqual(self.order.lines.count(), 2)
+        assert self.order.revision == 1
+        assert self.order.state == "Needs review"
+        assert self.order.lines.count() == 2
 
-    def test_rerun_requires_explicit_row_correspondence(self):
+    def test_rerun_requires_explicit_row_correspondence(self) -> None:
         doc = self.order
         first = str(doc.lines.first().pk)
         self.edit(doc, "rerun")
         doc.refresh_from_db()
         self.edit(doc, "accept", correspondence=json.dumps([first, first]))
         doc.refresh_from_db()
-        self.assertIsNotNone(doc.candidate)
+        assert doc.candidate is not None
         self.edit(doc, "accept", correspondence=json.dumps([first, None]))
         doc.refresh_from_db()
-        self.assertIsNotNone(doc.candidate)
-        self.edit(doc, "accept", correspondence=json.dumps([first, None]),
-                  deleted=json.dumps([str(doc.lines.last().pk)]))
+        assert doc.candidate is not None
+        self.edit(
+            doc, "accept", correspondence=json.dumps([first, None]), deleted=json.dumps([str(doc.lines.last().pk)])
+        )
         doc.refresh_from_db()
-        self.assertIsNone(doc.candidate)
-        self.assertEqual(str(doc.lines.first().pk), first)
-        self.assertNotIn("id", doc.runs.latest("created_at").result["rows"][0])
+        assert doc.candidate is None
+        assert str(doc.lines.first().pk) == first
+        assert "id" not in doc.runs.latest("created_at").result["rows"][0]
 
-    def test_regroup_requires_complete_coverage_and_retires_superseded_links(self):
+    def test_regroup_requires_complete_coverage_and_retires_superseded_links(self) -> None:
         rest = [[i] for i in range(4, 11)]
-        self.edit(self.order, "regroup", groups=json.dumps([[1, 1, 3]] + rest), note="Bad")
-        self.assertEqual(self.source.documents.count(), 8)
-        self.edit(self.order, "regroup", groups=json.dumps([[2, 1], [3]] + rest), note="Split")
+        self.edit(self.order, "regroup", groups=json.dumps([[1, 1, 3], *rest]), note="Bad")
+        assert self.source.documents.count() == 8
+        self.edit(self.order, "regroup", groups=json.dumps([[2, 1], [3], *rest]), note="Split")
         self.order.refresh_from_db()
-        self.assertFalse(self.order.active)
-        self.assertEqual(self.source.documents.filter(active=True).count(), 9)
-        self.assertEqual(self.client.get(reverse("review", args=[self.order.pk])).status_code, 404)
+        assert not self.order.active
+        assert self.source.documents.filter(active=True).count() == 9
+        assert self.client.get(reverse("review", args=[self.order.pk])).status_code == 404
         self.assertNotContains(self.client.get("/"), str(self.order.pk))
-        self.assertEqual(self.source.documents.get(pages=[2, 1]).lines.first().page, 2)
-        conflict = self.client.post(reverse("review", args=[self.order.pk]), {"action": "save"},
-                                    HTTP_ACCEPT="application/json")
-        self.assertEqual(conflict.status_code, 409)
+        assert self.source.documents.get(pages=[2, 1]).lines.first().page == 2
+        conflict = self.client.post(
+            reverse("review", args=[self.order.pk]), {"action": "save"}, HTTP_ACCEPT="application/json"
+        )
+        assert conflict.status_code == 409
         latest = self.client.get(conflict.json()["url"], HTTP_ACCEPT="application/json").json()
-        self.assertEqual(latest["pages"], [2, 1])
-        self.assertEqual(latest["retired"][0]["id"], str(self.order.pk))
-        self.assertEqual(latest["history"][0]["note"], "Split")
+        assert latest["pages"] == [2, 1]
+        assert latest["retired"][0]["id"] == str(self.order.pk)
+        assert latest["history"][0]["note"] == "Split"
         response = self.client.get(conflict.json()["url"], {"pdf": "group"})
         with pymupdf.open(stream=b"".join(response.streaming_content), filetype="pdf") as pdf:
-            self.assertEqual(pdf.page_count, 2)
-            self.assertIn("source page 2", pdf[0].get_text())
-            self.assertIn("source page 1", pdf[1].get_text())
+            assert pdf.page_count == 2
+            assert "source page 2" in pdf[0].get_text()
+            assert "source page 1" in pdf[1].get_text()
 
-    def test_projection_retry_preserves_approval_and_never_repeats_uncertain_upload(self):
+    def test_projection_retry_preserves_approval_and_never_repeats_uncertain_upload(self) -> None:
         doc = self.order
-        with self.settings(LAB_REPOSITORY_URL="http://127.0.0.1:58081",
-                           LAB_MAPPING={"operators": {"operator": 1}}):
+        with self.settings(LAB_REPOSITORY_URL="http://127.0.0.1:58081", LAB_MAPPING={"operators": {"operator": 1}}):
             self.edit(doc, "approve", note="Reviewed original")
         doc.refresh_from_db()
         job = Projection.objects.get(document=doc)
@@ -148,35 +161,36 @@ class Workflow(TestCase):
         url = reverse("review", args=[doc.pk])
         form = {"action": "retry_sync", "revision": doc.revision, "source_revision": doc.source.revision}
         self.assertNotContains(self.client.get(url), "Retry repository sync")
-        self.assertEqual(self.client.post(url, form, HTTP_ACCEPT="application/json").status_code, 400)
+        assert self.client.post(url, form, HTTP_ACCEPT="application/json").status_code == 400
         job.error, job.task_id = "timeout", "existing-task"
         job.save()
         self.assertContains(self.client.get(url), "Retry repository sync")
         approved = snapshot(doc)
         response = self.client.post(url, form, HTTP_ACCEPT="application/json").json()
-        self.assertEqual(response["history"][0]["before"]["error"], "timeout")
-        self.assertEqual(response["sync_state"], "Pending")
-        self.assertEqual(self.client.post(url, form, HTTP_ACCEPT="application/json").status_code, 409)
+        assert response["history"][0]["before"]["error"] == "timeout"
+        assert response["sync_state"] == "Pending"
+        assert self.client.post(url, form, HTTP_ACCEPT="application/json").status_code == 409
         doc.refresh_from_db()
         job.refresh_from_db()
-        self.assertEqual(snapshot(doc), approved)
-        self.assertEqual((job.revision, job.state, job.task_id), (doc.revision, "Pending", "existing-task"))
-        self.assertEqual(Projection.objects.count(), 1)
+        assert snapshot(doc) == approved
+        assert (job.revision, job.state, job.task_id) == (doc.revision, "Pending", "existing-task")
+        assert Projection.objects.count() == 1
 
-    def test_source_permissions_apply_to_pdf_history_and_edits(self):
+    def test_source_permissions_apply_to_pdf_history_and_edits(self) -> None:
         viewer = User.objects.create_user("viewer")
-        viewer.user_permissions.add(Permission.objects.get(
-            content_type__app_label="documents", codename="view_document"))
+        viewer.user_permissions.add(
+            Permission.objects.get(content_type__app_label="documents", codename="view_document")
+        )
         self.client.force_login(viewer)
         for name, obj in [("original", self.source), ("review", self.order)]:
-            self.assertEqual(self.client.get(reverse(name, args=[obj.pk])).status_code, 404)
+            assert self.client.get(reverse(name, args=[obj.pk])).status_code == 404
         self.source.viewers.add(viewer)
         self.assertContains(self.client.get(reverse("review", args=[self.order.pk])), "Read only")
-        self.assertEqual(self.edit(self.order, "approve").status_code, 403)
-        self.assertEqual(self.client.post("/intake/").status_code, 403)
+        assert self.edit(self.order, "approve").status_code == 403
+        assert self.client.post("/intake/").status_code == 403
 
     @patch("documents.management.commands.suggest_synthetic.requests.post")
-    def test_model_does_not_accept_modified_or_unknown_pdf(self, post):
-        with self.assertRaises(CommandError):
+    def test_model_does_not_accept_modified_or_unknown_pdf(self, post) -> None:
+        with pytest.raises(CommandError):
             model_result(self.data + b"changes", [1])
         post.assert_not_called()

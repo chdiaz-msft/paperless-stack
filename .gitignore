@@ -21,3 +21,12 @@
 /app/.venv/
 /app/node_modules/
 /app/**/__pycache__/
+
+# Python tooling
+/.venv/
+.coverage
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+__pycache__/

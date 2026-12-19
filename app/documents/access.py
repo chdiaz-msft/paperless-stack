@@ -23,15 +23,24 @@ def repository_grant(doc, user, change=False):
         url = settings.LAB_REPOSITORY_URL
         operator = settings.LAB_MAPPING["operators"][username]
         target = urlsplit(url)
-        if (type(operator) is not int or operator <= 0 or target.scheme not in ("http", "https")
-                or not target.port or target.netloc not in (f"127.0.0.1:{target.port}", f"[::1]:{target.port}")
-                or target.path not in ("", "/")):
+        if (
+            type(operator) is not int
+            or operator <= 0
+            or target.scheme not in ("http", "https")
+            or not target.port
+            or target.netloc not in (f"127.0.0.1:{target.port}", f"[::1]:{target.port}")
+            or target.path not in ("", "/")
+        ):
             return False
         client = Client(url, settings.LAB_REPOSITORY_TOKEN)
         identity = client._json("GET", f"users/{operator}/")
-        if (not isinstance(identity, dict) or type(identity.get("id")) is not int
-                or identity["id"] != operator or identity.get("username") != username
-                or identity.get("is_active") is not True):
+        if (
+            not isinstance(identity, dict)
+            or type(identity.get("id")) is not int
+            or identity["id"] != operator
+            or identity.get("username") != username
+            or identity.get("is_active") is not True
+        ):
             return False
         return client.allowed(doc.paperless_id, username, change=change) is True
     except (KeyError, TypeError, ValueError, PaperlessError):
@@ -54,9 +63,12 @@ def restricted_sources(user):
 
 
 def editable(doc, user):
-    if (not doc.active or doc.source.owner_id != user.pk or not user.is_active
-            or not user.has_perms(("documents.view_document", "documents.change_document"))):
+    if (
+        not doc.active
+        or doc.source.owner_id != user.pk
+        or not user.is_active
+        or not user.has_perms(("documents.view_document", "documents.change_document"))
+    ):
         return False
     linked = doc.source.documents.filter(paperless_id__isnull=False)
-    return all(repository_grant(item, user) and repository_grant(item, user, change=True)
-               for item in linked)
+    return all(repository_grant(item, user) and repository_grant(item, user, change=True) for item in linked)

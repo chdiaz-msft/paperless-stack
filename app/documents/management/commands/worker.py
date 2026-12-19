@@ -9,10 +9,10 @@ from documents.processing import process_one
 class Command(BaseCommand):
     help = "Process queued local PDFs; --once drains currently available work."
 
-    def add_arguments(self, parser):
+    def add_arguments(self, parser) -> None:
         parser.add_argument("--once", action="store_true")
 
-    def handle(self, *args, **options):
+    def handle(self, *args, **options) -> None:
         while True:
             close_old_connections()
             try:

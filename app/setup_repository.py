@@ -7,17 +7,16 @@ repository.env, repository.token and task markers alongside the named volumes.
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import secrets
 import subprocess
 import time
+from pathlib import Path
 
 import pymupdf
 import requests
 
 from documents.extraction import analyze, extract, propose
 from documents.paperless import Client
-
 
 ROOT = Path(__file__).resolve().parent
 LOCAL = ROOT / ".local"
@@ -30,9 +29,11 @@ SUPPLIER_A = "83210732a35022f5f5b3b05e29a94a89109951b83a3271855ee9b0eda5a4577b"
 
 def compose(*args):
     return subprocess.run(
-        ["docker", "compose", "-p", PROJECT, "-f", "compose.repository.yaml",
-         "--env-file", str(ENV), *args],
-        cwd=ROOT, check=True, capture_output=True, text=True,
+        ["docker", "compose", "-p", PROJECT, "-f", "compose.repository.yaml", "--env-file", str(ENV), *args],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
 
 
@@ -61,7 +62,9 @@ def start():
         if TOKEN.exists():
             return Client(URL, TOKEN.read_text().strip())
         response = session.post(
-            URL + "/api/token/", timeout=10, allow_redirects=False,
+            URL + "/api/token/",
+            timeout=10,
+            allow_redirects=False,
             json={"username": "labadmin", "password": config["REPOSITORY_PASSWORD"]},
         )
         response.raise_for_status()
@@ -84,24 +87,40 @@ def provision(client):
         return {name: index[name] for name in names}
 
     mapping = {
-        "types": ensure("document_types/", (
-            "Purchase Order", "Invoice", "Packing List", "Bill of Lading", "Pick List",
-            "Overstock Sheet",
-        )),
+        "types": ensure(
+            "document_types/",
+            (
+                "Purchase Order",
+                "Invoice",
+                "Packing List",
+                "Bill of Lading",
+                "Pick List",
+                "Overstock Sheet",
+            ),
+        ),
         "vendors": ensure("correspondents/", ("Synthetic Supplier A", "Synthetic Supplier B")),
-        "fields": ensure("custom_fields/", (
-            "DOC_ID", "DOC_DATE", "TOTAL_AMOUNT", "BOL_NUMBER", "SHIPMENT_NO",
-        ), data_type="string"),
+        "fields": ensure(
+            "custom_fields/",
+            (
+                "DOC_ID",
+                "DOC_DATE",
+                "TOTAL_AMOUNT",
+                "BOL_NUMBER",
+                "SHIPMENT_NO",
+            ),
+            data_type="string",
+        ),
     }
-    operator = ensure("users/", ("laboperator",), key="username",
-                      password=secrets.token_hex(32), is_active=True)["laboperator"]
+    operator = ensure("users/", ("laboperator",), key="username", password=secrets.token_hex(32), is_active=True)[
+        "laboperator"
+    ]
     mapping["operators"] = {"laboperator": operator}
     (LOCAL / "repository-mapping.json").write_text(json.dumps(mapping, indent=2))
     print("Provisioned six types, two synthetic vendors, five text fields and lab operator.")
     return mapping, operator
 
 
-def check(condition, stage):
+def check(condition, stage) -> None:
     if not condition:
         raise RuntimeError(f"Repository check failed: {stage}")
 
@@ -123,7 +142,7 @@ def ingest(client, pdf, name):
     raise RuntimeError("Task pending; rerun smoke to reconcile")
 
 
-def smoke(client, mapping, operator):
+def smoke(client, mapping, operator) -> None:
     data = (ROOT.parent / "phase1" / "fixtures" / "supplier-a.pdf").read_bytes()
     check(hashlib.sha256(data).hexdigest() == SUPPLIER_A, "synthetic fixture digest")
     pages = analyze(data)
@@ -150,16 +169,18 @@ def smoke(client, mapping, operator):
             "document_type": mapping["types"][values["doc_type"]],
             "correspondent": mapping["vendors"][headers["VENDOR_NAME"]],
             "custom_fields": [
-                {"field": field, "value": headers[key]}
-                for key, field in mapping["fields"].items() if headers.get(key)
+                {"field": field, "value": headers[key]} for key, field in mapping["fields"].items() if headers.get(key)
             ],
         }
         client.update(pk, payload)
         detail = client.detail(pk)
         for key in ("document_type", "correspondent"):
             check(detail[key] == payload[key], key)
-        check({item["field"]: item["value"] for item in detail["custom_fields"]} ==
-              {item["field"]: item["value"] for item in payload["custom_fields"]}, "custom fields")
+        check(
+            {item["field"]: item["value"] for item in detail["custom_fields"]}
+            == {item["field"]: item["value"] for item in payload["custom_fields"]},
+            "custom fields",
+        )
         print(f"Synthetic group {index}: task, original, grants and metadata verified.")
     check(len(document_ids) == len(groups), "unique ingest count")
 

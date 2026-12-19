@@ -1,4 +1,5 @@
 """Generate local-only configuration without changing an existing installation."""
+
 import secrets
 from pathlib import Path
 

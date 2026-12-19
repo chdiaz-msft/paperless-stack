@@ -24,12 +24,17 @@ def _configuration():
     mapping = settings.LAB_MAPPING
     try:
         target = urlsplit(url)
-        if (target.scheme not in ("http", "https")
-                or not target.port
-                or target.netloc not in (f"127.0.0.1:{target.port}", f"[::1]:{target.port}")
-                or target.path not in ("", "/") or target.query or target.fragment
-                or not isinstance(token, str) or not token.strip()
-                or not isinstance(mapping, dict)):
+        if (
+            target.scheme not in ("http", "https")
+            or not target.port
+            or target.netloc not in (f"127.0.0.1:{target.port}", f"[::1]:{target.port}")
+            or target.path not in ("", "/")
+            or target.query
+            or target.fragment
+            or not isinstance(token, str)
+            or not token.strip()
+            or not isinstance(mapping, dict)
+        ):
             raise ValueError
         for name in ("types", "vendors", "fields", "operators"):
             if name == "operators" and name not in mapping:
@@ -41,8 +46,9 @@ def _configuration():
                 if not isinstance(label, str) or not label.strip() or type(pk) is not int or pk < 1:
                     raise ValueError
         fields = mapping["fields"]
-        if (fields.keys() - {"DOC_DATE", "DOC_ID", "TOTAL_AMOUNT", "BOL_NUMBER", "SHIPMENT_NO"}
-                or len(set(fields.values())) != len(fields)):
+        if fields.keys() - {"DOC_DATE", "DOC_ID", "TOTAL_AMOUNT", "BOL_NUMBER", "SHIPMENT_NO"} or len(
+            set(fields.values())
+        ) != len(fields):
             raise ValueError
         return Client(url, token), mapping
     except (ValueError, TypeError, KeyError):
@@ -60,7 +66,7 @@ def _derived(doc):
         return pdf.tobytes(garbage=4, no_new_id=True)
 
 
-def _patch(doc, client, mapping, payload):
+def _patch(doc, client, mapping, payload) -> None:
     if not client.allowed(doc.paperless_id, doc.source.owner.username, change=True):
         raise Blocked("repository_access_denied")
     fields = mapping["fields"]
@@ -77,12 +83,13 @@ def _patch(doc, client, mapping, payload):
                 preserved.append(item)
         payload["custom_fields"] = preserved + [
             {"field": field, "value": doc.headers[key]}
-            for key, field in fields.items() if doc.headers.get(key) is not None
+            for key, field in fields.items()
+            if doc.headers.get(key) is not None
         ]
     client.update(doc.paperless_id, payload)
 
 
-def _project(doc, job, client, mapping, recovery_task=None):
+def _project(doc, job, client, mapping, recovery_task=None) -> str:
     owner = doc.source.owner
     if not owner.is_active or not owner.has_perm("documents.change_document"):
         raise Blocked("owner_access_denied")
@@ -95,8 +102,10 @@ def _project(doc, job, client, mapping, recovery_task=None):
         raise Blocked("unmapped_identity") from None
     parents = doc.source.documents.filter(active=False, paperless_id__isnull=False)
     for parent in parents:
-        if not (client.allowed(parent.paperless_id, owner.username)
-                and client.allowed(parent.paperless_id, owner.username, change=True)):
+        if not (
+            client.allowed(parent.paperless_id, owner.username)
+            and client.allowed(parent.paperless_id, owner.username, change=True)
+        ):
             raise Blocked("repository_access_denied")
     if not doc.paperless_id:
         operators = mapping.get("operators")
@@ -105,17 +114,22 @@ def _project(doc, job, client, mapping, recovery_task=None):
         if operators is not None:
             operator = operators[owner.username]
             identity = client._json("GET", f"users/{operator}/")
-            if (not isinstance(identity, dict) or identity.get("username") != owner.username
-                    or type(identity.get("id")) is not int or identity["id"] != operator
-                    or identity.get("is_active") is not True):
+            if (
+                not isinstance(identity, dict)
+                or identity.get("username") != owner.username
+                or type(identity.get("id")) is not int
+                or identity["id"] != operator
+                or identity.get("is_active") is not True
+            ):
                 raise Blocked("unmapped_operator")
         task_id = job.task_id or recovery_task
         if not task_id:
             # A prior revision may have reached Paperless even without returning a task ID.
             prior = Projection.objects.filter(document=doc, revision__lt=job.revision)
             if prior.filter(
-                Q(state="Running") | ~Q(task_id="") |
-                Q(error__in=["upload_uncertain", "duplicate", "trash", "projection_failed"])
+                Q(state="Running")
+                | ~Q(task_id="")
+                | Q(error__in=["upload_uncertain", "duplicate", "trash", "projection_failed"])
             ).exists():
                 raise Blocked("reconcile_prior_upload")
             pdf = _derived(doc)
@@ -163,7 +177,7 @@ def _project(doc, job, client, mapping, recovery_task=None):
     return "Synced"
 
 
-def _finish(job, doc, client, mapping, recovery_task=None):
+def _finish(job, doc, client, mapping, recovery_task=None) -> None:
     if not doc.active or doc.revision != job.revision or doc.state != "Indexed":
         job.state = "Stale"
     else:
@@ -187,8 +201,12 @@ def recover(pk, client, mapping, task_id=None):
     if not doc:
         raise Blocked("unknown_or_busy_projection")
     job = Projection.objects.select_for_update().get(pk=pk)
-    if (job.state not in ("Failed", "Running") or not doc.active
-            or doc.revision != job.revision or doc.state != "Indexed"):
+    if (
+        job.state not in ("Failed", "Running")
+        or not doc.active
+        or doc.revision != job.revision
+        or doc.state != "Indexed"
+    ):
         raise Blocked("not_current_or_retryable")
     if task_id and (doc.paperless_id or job.task_id):
         raise Blocked("cannot_replace_mapping")
@@ -201,13 +219,18 @@ def recover(pk, client, mapping, task_id=None):
     if task_id and not job.task_id:
         # An unverified candidate cannot clear the prior upload uncertainty.
         raise Blocked(job.error)
-    Event.objects.create(source=doc.source, document=doc, actor="sync_lab", action="Reconcile",
-                         before=before, after={"projection": str(pk), "state": job.state,
-                                               "error": job.error, "attempts": job.attempts})
+    Event.objects.create(
+        source=doc.source,
+        document=doc,
+        actor="sync_lab",
+        action="Reconcile",
+        before=before,
+        after={"projection": str(pk), "state": job.state, "error": job.error, "attempts": job.attempts},
+    )
     return job
 
 
-def _process(pk, attempts, client, mapping):
+def _process(pk, attempts, client, mapping) -> None:
     # Commit the claim before external I/O. A crash leaves Running for manual
     # reconciliation rather than implicitly retrying a possibly accepted POST.
     claimed = Projection.objects.filter(pk=pk, state="Pending", attempts=attempts).update(
@@ -222,7 +245,7 @@ def _process(pk, attempts, client, mapping):
             _finish(job, doc, client, mapping)
 
 
-def sync_once():
+def sync_once() -> None:
     client, mapping = _configuration()
     pending = Projection.objects.filter(state="Pending").order_by("created_at")
     for pk, attempts in list(pending.values_list("pk", "attempts")):

@@ -7,7 +7,7 @@ import django.db.models.deletion
 from django.db import migrations, models
 
 
-def populate_typed_cells(apps, schema_editor):
+def populate_typed_cells(apps, schema_editor) -> None:
     Line = apps.get_model("documents", "Line")
     numeric = [field.name for field in Line._meta.fields if isinstance(field, models.DecimalField)]
     for line in Line.objects.using(schema_editor.connection.alias).select_related("document").iterator():

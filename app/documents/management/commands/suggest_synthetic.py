@@ -1,4 +1,5 @@
 """Opt-in comparison only. No user edits, filenames or arbitrary uploads leave the lab."""
+
 import hashlib
 import json
 from urllib.parse import urlsplit
@@ -32,10 +33,14 @@ def response_format(pages):
         headers["PO_NUMBER"] = {"type": "array", "items": {"type": "string"}}
         variants.append(schema({"doc_type": {"type": "string", "enum": [kind]}, "headers": schema(headers)}))
     row = schema({"page": {"type": "integer", "enum": pages}, **{key: scalar for key in ROW_FIELDS}})
-    return {"type": "json_schema", "json_schema": {
-        "name": "extraction", "strict": True,
-        "schema": schema({"document": {"anyOf": variants}, "rows": {"type": "array", "items": row}}),
-    }}
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "extraction",
+            "strict": True,
+            "schema": schema({"document": {"anyOf": variants}, "rows": {"type": "array", "items": row}}),
+        },
+    }
 
 
 def model_result(data, pages):
@@ -44,8 +49,15 @@ def model_result(data, pages):
     config = dotenv_values(settings.BASE_DIR.parent / "paperless-gpt" / ".env")
     endpoint = config.get("OPENAI_BASE_URL") or ""
     parsed = urlsplit(endpoint)
-    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.query or
-            parsed.fragment or not config.get("LLM_MODEL") or not config.get("OPENAI_API_KEY")):
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.query
+        or parsed.fragment
+        or not config.get("LLM_MODEL")
+        or not config.get("OPENAI_API_KEY")
+    ):
         raise CommandError("Missing or invalid model configuration.")
     analysis = analyze(data)
     content = {n: analysis[n - 1]["text"] for n in pages}
@@ -64,28 +76,43 @@ def model_result(data, pages):
         response = requests.post(
             endpoint.rstrip("/") + "/chat/completions",
             headers={"Authorization": f"Bearer {config['OPENAI_API_KEY']}"},
-            json={"model": config["LLM_MODEL"], "temperature": 0, "max_tokens": 8000,
-                  "response_format": response_format(pages),
-                  "messages": [{"role": "system", "content": instruction},
-                               {"role": "user", "content": json.dumps(content)}]},
-            timeout=(5, 90), allow_redirects=False,
+            json={
+                "model": config["LLM_MODEL"],
+                "temperature": 0,
+                "max_tokens": 8000,
+                "response_format": response_format(pages),
+                "messages": [
+                    {"role": "system", "content": instruction},
+                    {"role": "user", "content": json.dumps(content)},
+                ],
+            },
+            timeout=(5, 90),
+            allow_redirects=False,
         )
         if response.status_code != 200:
             raise CommandError(f"Model HTTP {response.status_code}. No values changed.")
         body = response.json()
-        choice, = body["choices"]
+        (choice,) = body["choices"]
         if choice["finish_reason"] != "stop" or not body["model"]:
             raise CommandError("Incomplete model response.")
         answer = json.loads(choice["message"]["content"])
-        if (not isinstance(answer, dict) or set(answer) != {"document", "rows"}
-                or not isinstance(answer["document"], dict) or set(answer["document"]) != {"doc_type", "headers"}):
+        if (
+            not isinstance(answer, dict)
+            or set(answer) != {"document", "rows"}
+            or not isinstance(answer["document"], dict)
+            or set(answer["document"]) != {"doc_type", "headers"}
+        ):
             raise CommandError("Invalid model response.")
         result = dict(answer["document"], rows=answer["rows"])
         kind = result["doc_type"]
-        if (kind not in REQUIRED or not isinstance(result["headers"], dict)
-                or set(result["headers"]) != set(REQUIRED[kind]) or not isinstance(result["rows"], list)
-                or (kind in ROW_TYPES and not result["rows"])
-                or any(not isinstance(row, dict) or set(row) != {"page", *ROW_FIELDS} for row in result["rows"])):
+        if (
+            kind not in REQUIRED
+            or not isinstance(result["headers"], dict)
+            or set(result["headers"]) != set(REQUIRED[kind])
+            or not isinstance(result["rows"], list)
+            or (kind in ROW_TYPES and not result["rows"])
+            or any(not isinstance(row, dict) or set(row) != {"page", *ROW_FIELDS} for row in result["rows"])
+        ):
             raise CommandError("Incomplete model extraction.")
         return result, f"{VERSION}/{config['LLM_MODEL']}/{body['model']}"
     except requests.RequestException:
@@ -97,10 +124,10 @@ def model_result(data, pages):
 class Command(BaseCommand):
     help = "Propose model values for one allowlisted synthetic document, without publishing."
 
-    def add_arguments(self, parser):
+    def add_arguments(self, parser) -> None:
         parser.add_argument("document_id", type=str)
 
-    def handle(self, *args, **options):
+    def handle(self, *args, **options) -> None:
         doc = Document.objects.get(pk=options["document_id"], active=True)
         if doc.candidate or doc.paperless_id or doc.sync_state != "Local only" or "ambiguous_boundary" in doc.issues:
             raise CommandError("Use an unlinked local document without a pending proposal.")
@@ -113,14 +140,18 @@ class Command(BaseCommand):
                 if not doc.active or doc.revision != revision or grouping_hash(doc) != grouping:
                     raise CommandError("Document changed during extraction.")
                 doc.revision += 1
-                result.update(pages=doc.pages, evidence={},
-                              issues=["Verify model values and complete page coverage."])
+                result.update(pages=doc.pages, evidence={}, issues=["Verify model values and complete page coverage."])
                 doc.candidate = store_run(doc, result, version, "model")
                 doc.save(update_fields=["candidate", "revision"])
                 source.revision += 1
                 source.save(update_fields=["revision"])
-                Event.objects.create(document=doc, source=source, actor="lab command", action="Model proposal",
-                                     after={"run": doc.candidate["run_id"], "version": version})
+                Event.objects.create(
+                    document=doc,
+                    source=source,
+                    actor="lab command",
+                    action="Model proposal",
+                    after={"run": doc.candidate["run_id"], "version": version},
+                )
         except (CommandError, ValueError) as error:
             Run.objects.create(document=doc, version=VERSION, result={"failure": str(error)})
             raise CommandError(str(error)) from None

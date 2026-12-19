@@ -1,4 +1,5 @@
 """Back up the lab DB (including original PDFs) and rehearse a non-destructive restore."""
+
 import argparse
 import hashlib
 import json
@@ -9,24 +10,51 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 BACKUPS = ROOT / ".local" / "backups"
-COMPOSE = ["docker", "compose", "-p", "document-lab", "-f", "compose.yaml",
-           "--env-file", str(ROOT / ".local" / "lab.env"), "exec", "-T", "db"]
+COMPOSE = [
+    "docker",
+    "compose",
+    "-p",
+    "document-lab",
+    "-f",
+    "compose.yaml",
+    "--env-file",
+    str(ROOT / ".local" / "lab.env"),
+    "exec",
+    "-T",
+    "db",
+]
 REPOSITORY = "document-lab-repository"
 VOLUMES = ("data", "media", "consume", "export", "queue")
-TABLES = ("documents_source", "documents_source_viewers", "documents_batch", "documents_upload",
-          "documents_document", "documents_projection", "documents_line", "documents_poreference",
-          "documents_run", "documents_event", "documents_vendoralias", "auth_user", "auth_group",
-          "auth_user_groups", "auth_permission", "auth_group_permissions", "auth_user_user_permissions")
+TABLES = (
+    "documents_source",
+    "documents_source_viewers",
+    "documents_batch",
+    "documents_upload",
+    "documents_document",
+    "documents_projection",
+    "documents_line",
+    "documents_poreference",
+    "documents_run",
+    "documents_event",
+    "documents_vendoralias",
+    "auth_user",
+    "auth_group",
+    "auth_user_groups",
+    "auth_permission",
+    "auth_group_permissions",
+    "auth_user_user_permissions",
+)
 
 
-def require_stopped():
-    running = subprocess.check_output([
-        "docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={REPOSITORY}"])
+def require_stopped() -> None:
+    running = subprocess.check_output(
+        ["docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={REPOSITORY}"]
+    )
     if running.strip():
         raise SystemExit("Stop the isolated repository first.")
 
 
-def volume_archive(project, *, restore, stream):
+def volume_archive(project: str, *, restore, stream) -> None:
     if restore:
         if not re.fullmatch(r"restore_[0-9a-f]{32}", project):
             raise SystemExit("Refusing non-isolated restore target.")
@@ -45,11 +73,11 @@ def volume_archive(project, *, restore, stream):
         command.extend(["-v", f"{volume}:/snapshot/{name}" + ("" if restore else ":ro")])
     command.extend(["redis:8", "tar", "-C", "/snapshot"])
     if restore:
-        subprocess.run(command + ["-xf", "-"], stdin=stream, check=True)
+        subprocess.run([*command, "-xf", "-"], stdin=stream, check=True)
         stream.seek(0)
-        subprocess.run(command + ["-df", "-"], stdin=stream, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([*command, "-df", "-"], stdin=stream, check=True, stdout=subprocess.DEVNULL)
     else:
-        subprocess.run(command + ["-cf", "-", *VOLUMES], stdout=stream, check=True)
+        subprocess.run([*command, "-cf", "-", *VOLUMES], stdout=stream, check=True)
 
 
 def digest_of(path):
@@ -61,7 +89,7 @@ def db(*args, **kwargs):
     return subprocess.run([*COMPOSE, *args], cwd=ROOT, check=True, **kwargs)
 
 
-def inventory(database, *, legacy=False):
+def inventory(database: str, *, legacy=False) -> dict[str, bool | int | str | dict[str, str]]:
     # Hash ordered rows, not just counts: corrections, grants and links can
     # change in place. Original bytes are verified separately below.
     fingerprints = []
@@ -99,7 +127,7 @@ def configuration(repository):
     return result
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("backup", "restore-copy"))
     parser.add_argument("id", type=uuid.UUID, nargs="?")
