@@ -1,0 +1,34 @@
+name: document-lab-repository
+services:
+  broker:
+    image: redis:8
+    pull_policy: never
+    volumes:
+      - queue:/data
+  repository:
+    image: ghcr.io/paperless-ngx/paperless-ngx@sha256:6b94799bc769a063b3340cc5847402e626d4d91d29a295a8e747f8e9bead4207
+    pull_policy: never
+    stop_grace_period: 60s
+    depends_on:
+      - broker
+    ports:
+      - "127.0.0.1:58081:8000"
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_SECRET_KEY: ${REPOSITORY_SECRET:?Run python setup_repository.py}
+      PAPERLESS_ADMIN_USER: labadmin
+      PAPERLESS_ADMIN_PASSWORD: ${REPOSITORY_PASSWORD:?Run python setup_repository.py}
+      PAPERLESS_TASK_WORKERS: "1"
+      PAPERLESS_THREADS_PER_WORKER: "1"
+      PAPERLESS_OCR_MODE: skip
+    volumes:
+      - data:/usr/src/paperless/data
+      - media:/usr/src/paperless/media
+      - consume:/usr/src/paperless/consume
+      - export:/usr/src/paperless/export
+volumes:
+  queue:
+  data:
+  media:
+  consume:
+  export:

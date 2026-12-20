@@ -1,0 +1,18 @@
+name: document-lab
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: documents
+      POSTGRES_USER: documents
+      POSTGRES_PASSWORD: ${LAB_PASSWORD:?Run python setup_lab.py first}
+    ports:
+      - "127.0.0.1:55438:5432"
+    volumes:
+      - lab-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "documents"]
+      interval: 2s
+      retries: 30
+volumes:
+  lab-data:

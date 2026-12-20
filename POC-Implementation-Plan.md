@@ -241,6 +241,25 @@ Every phase depends on the preceding phase's completed exit gate.
 This intentionally favors clean sequential handoffs over parallel implementation.
 Do not launch all phases together or start a successor while its prerequisite is blocked.
 
+### Backlog conventions
+
+Task IDs are stable: `P<phase>-T<two-digit task>`.
+Each table names a deliverable, contract or failure behavior, explicit prerequisites, and focused observable acceptance checks.
+`None` means independent within that phase, not independent of the preceding phase's exit gate.
+Every task inherits that gate; table order alone creates no dependency.
+Complete all listed task prerequisites before starting a task and all tasks before claiming the phase exit gate.
+
+Artifact names such as `source-store`, `grouping-api`, and `review-ui` are logical modules, not chosen repository paths or frameworks.
+Operation names such as `correct-header`, `revise-grouping`, and `publish-document` describe API intent, not a predetermined HTTP route.
+P1-T06 must map each logical artifact family below to actual repository paths and specify endpoint routes/methods or worker operations, request/response shapes, identifiers, access rules, revision guards, error/status contracts, and transaction boundaries before Phase 2 starts.
+Keep those approved contracts in existing technical documentation and evolve them explicitly in the implementing phase.
+Define only the records and fields needed by sections 2-6, not an exhaustive future schema.
+Unresolved framework, identity, PO namespace, or other consequential contract decisions block sign-off rather than becoming implementation defaults.
+
+The foundation's protected source/job/PDF slice is the first runnable increment.
+Later phases extend it through confirmed grouping, validated headers, structured rows, review, and retrieval; none may label an incomplete PO/invoice as Indexed.
+Acceptance checks below supplement, rather than replace, the phase verification and sections 8-9.
+
 ### Shared agent brief
 
 Give each agent this brief plus the assignment for exactly one phase below:
@@ -248,6 +267,8 @@ Give each agent this brief plus the assignment for exactly one phase below:
 > Implement Phase N of `POC-Implementation-Plan.md`, not the whole plan.
 > Read the full plan, inspect the current repository and previous phase's implementation, and preserve unrelated working-tree changes.
 > Sections 1-6 define the shared behavior; your phase assignment defines your implementation boundary.
+> Execute the phase's stable task IDs against the approved logical-artifact/path and operation contracts.
+> Verify the preceding exit gate and each task's explicit prerequisites; do not infer dependencies from table order.
 > Reuse the preceding phases' code, contracts, migrations, and tests rather than introducing a second implementation.
 > Implement working behavior, run the focused checks for your phase, and stop at its exit gate.
 > Do not replace required live integrations with success-shaped mocks or claim blocked checks passed.
@@ -256,7 +277,7 @@ Give each agent this brief plus the assignment for exactly one phase below:
 > Do not commit unless explicitly requested.
 > Finish with the handoff format below.
 
-**Required handoff:** Phase status (Complete or Blocked), changed paths, implemented interfaces/migrations/configuration, exact commands and outcomes, acceptance evidence, remaining blockers, and the next phase number.
+**Required handoff:** Phase status (Complete or Blocked), completed task IDs, blocked/unstarted task IDs and their missing prerequisites or decisions, changed paths, implemented interfaces/migrations/configuration, exact commands and outcomes, task-linked acceptance evidence, remaining blockers, and the next phase number.
 Keep sensitive evidence in protected local storage and reference its location without copying document contents or credentials into the handoff.
 Code, migrations, tests, and approved configuration must persist in the repository; completion must not depend on the agent's conversation history.
 Use existing documentation for durable setup/contracts rather than adding a separate handoff document per phase.
@@ -272,15 +293,17 @@ Estimate delivery only after Phases 1-2 establish the baseline and constraints.
 **Inputs:** This published plan, an authorized existing or isolated library, and authorized local or synthetic source PDFs.
 Private business documents may inform an owner-approved adaptation but are not required for generic setup.
 
-**Work**
+**Task backlog**
 
-- Inventory actual Paperless versions/API behavior, source hashes and IDs, metadata, permissions, queue configuration, and current deployment without modifying documents.
-- Verify Supplier A fixture page boundaries, BOL-to-page mapping, both PO relationships, required headers, and complete PO/invoice rows against originals.
-- Add Supplier B/alternate-layout and difficult-scan coverage, plus real or clearly labeled synthetic Overstock Sheet and missing-PO cases.
-- Create a versioned, non-sensitive fixture manifest/schema with protected local references for client evidence and sanitized/synthetic automated inputs.
-- Validate authorized text/vision model connectivity and data-handling permission without exposing credentials.
-- Obtain decisions for runtime/framework, authentication, PO namespace/normalization, currency rules, and reviewer roles; default unresolved missing-required-field exceptions to remaining in review.
-- Agree API/data contracts for source/grouping identity, typed fields, rows, PO links, revisions, jobs, issues, and audit using section 3.
+| ID | Concrete artifact / operation | Contract or failure behavior | Within-phase prerequisites | Focused acceptance checks |
+| --- | --- | --- | --- | --- |
+| P1-T01 | `baseline-inventory` in existing technical documentation | Read-only inventory of versions, API/task/download behavior, hashes/IDs, metadata, permissions, queues, deployment and existing commands; no library mutation | None | Actual repository lookup and authorized download match recorded IDs/hash; restricted access and queue ownership recorded |
+| P1-T02 | `fixture-manifest` schema and Supplier A expected records | Versioned protected source references, hashes, page dispositions, BOL-to-both-PO mapping, all required headers and complete PO/invoice rows; no private data committed | None | Owner checks every expected value/page against originals; manifest validation rejects missing coverage and distinguishes unavailable evidence |
+| P1-T03 | Alternate-layout and exception `fixture-assets` / manifest entries | Supplier B label discrimination, difficult scans, all six types, missing-PO and annotated variants; synthetic evidence explicitly labeled | P1-T02 | Coverage matrix maps section 9 cases to sources and independent expectations; Overstock provenance clear; both layouts have full expected rows |
+| P1-T04 | `integration-probe` commands and protected connectivity evidence | Obtain permitted data-flow approval before minimal actual text/vision calls; record capability/version and repository access failures without secrets | P1-T01 | Authorized model and Paperless calls succeed with documented commands; unsupported vision or absent permission blocks affected evidence |
+| P1-T05 | Owner-approved `decision-record` | Resolve runtime/framework, identity/roles and permission mapping, PO namespace/normalization, vendor ownership, currency/decimal rules, upload limits and deployment target; absent exception policy keeps missing required values in review | P1-T01 | Named approvals support implementation; unresolved consequential choices listed as blockers, not assumed defaults |
+| P1-T06 | `artifact-map` and exact API/data/worker contract documentation | Map foundation, intake, grouping, extraction, corrections, review, search/export and operations artifacts to real paths; define section 3 identities/records, six schema intents, null/decimal/evidence handling, access, revisions, atomic audit/outbox writes and retry keys | P1-T03, P1-T04, P1-T05 | Contract walkthrough covers a fresh upload, superseded group, competing correction, ambiguous row rerun and restricted search/export; exact operations and error shapes approved before coding |
+| P1-T07 | `baseline-checks` and fixture/contract sign-off in existing documentation | Runnable manifest checks and integration probes; distinguish independent expected results, synthetic cases and historical leads | P1-T06 | Execute manifest validation and probes; every required input has approved evidence or a named blocker; no application/prompt/document changes |
 
 **Expected changes:** Fixture/test assets and concise baseline/contracts/setup information in the application area or existing technical documentation.
 Do not change application behavior, prompts, or existing document metadata.
@@ -297,14 +320,18 @@ Unavailable client evidence must be explicitly identified; synthetic evidence ca
 
 **Inputs:** Phase 1 contracts, approved stack/identity decisions, and verified Paperless API.
 
-**Work**
+**Task backlog**
 
-- Add API, worker, and minimal UI entry points in one application directory, with existing-style build/test commands and local Compose wiring.
-- Add migrations for the section 3 records, decimal/text types, constraints, revisions, indexes, and a separate application database/user.
-- Implement authenticated operator/viewer access, repository permission mapping, and protected source/PDF retrieval.
-- Implement immutable source registration, hash verification, audit events, durable jobs, leases, bounded retries, and transactional outbox.
-- Build the Paperless adapter for document/task lookup, authorized downloads, and explicit error mapping.
-- Add health/readiness checks and server-side configuration validation; keep credentials and client runtime data out of source control.
+| ID | Concrete artifact / operation | Contract or failure behavior | Within-phase prerequisites | Focused acceptance checks |
+| --- | --- | --- | --- | --- |
+| P2-T01 | `app-scaffold`, API/worker/minimal UI entry points and local Compose config | One codebase and approved runtime; documented build/start commands; separate application database credentials; no staging rollout | None | Documented local command starts all entry points; UI reaches real API; no success-shaped stubs |
+| P2-T02 | `foundation-migrations` for section 3 records | Immutable run snapshots, reviewed overrides, decimal/text cells, grouping/document revisions, active-link uniqueness, source hashes, job operation keys and audit/outbox constraints; no Paperless-owned table changes | P2-T01 | Empty database migrates; duplicate active link/job keys fail; decimals and leading-zero identifiers round-trip; reviewed data survives restart |
+| P2-T03 | `paperless-adapter` lookup/task/download operations | Supported API only; distinguish forbidden/not-found, timeout, duplicate/trash and failed task outcomes; service credentials server-side | P2-T01 | Actual authorized document/task/download requests work; forbidden and timeout responses remain errors rather than empty successes |
+| P2-T04 | `access-policy` and protected source/PDF operations | Approved identity integration; operator/viewer guards and repository permission mapping reusable by API, jobs and later query surfaces; fail closed on unresolved access | P2-T02, P2-T03 | Viewer mutation rejected; unauthorized source/PDF blocked despite broad adapter credentials; queued work cannot bypass mapped restrictions |
+| P2-T05 | `source-store` registration/retrieval and upload-event persistence | Preserve immutable bytes and verify hash before acknowledgment/job enqueue; atomic registration/audit references; access-scoped hash reuse; storage failure leaves no acknowledged upload | P2-T02, P2-T04 | Authorized source downloads byte-identically after restart; failed write is explicit; another user's inaccessible matching hash exposes no source |
+| P2-T06 | `job-runner` and transactional `outbox` | Stable operation keys, exclusive renewable leases, attempts/backoff/terminal failures and deliberate retry; canonical save/audit/outbox atomic, external calls outside database transaction | P2-T02, P2-T04 | Two workers cannot commit the same leased operation twice; crash/lease expiry recovers; rolled-back transaction creates no success audit or outbox |
+| P2-T07 | `runtime-config`, health/readiness and structured diagnostics | Validate required server settings; report database/storage/repository dependencies without leaking credentials/content; distinguish running from ready | P2-T03, P2-T05, P2-T06 | Missing setting fails startup clearly; unavailable dependency fails readiness; logs expose safe operation IDs only |
+| P2-T08 | Foundation integration tests and minimal protected-source UI route | Real source-to-job-to-PDF slice using approved contracts and persistent records; no automatic extraction yet | P2-T07 | Apply migrations, register source, execute/recover job, restart processes and open authorized PDF; deny viewer edit and unauthorized retrieval |
 
 **Expected changes:** Application scaffold, migrations, foundation tests, local `compose.yaml`, and minimal startup documentation.
 Leave staging rollout and existing-library backfill to Phase 8.
@@ -320,14 +347,18 @@ Automatic separation/extraction is not required yet.
 
 **Inputs:** Phase 2 storage, jobs, adapter, permissions, and source/grouping contracts.
 
-**Work**
+**Task backlog**
 
-- Implement batch PDF intake and a minimal upload/progress screen with source and logical-document counts.
-- Analyze page content/orientation, propose boundaries, preserve continuation pages, and route ambiguous groups to review.
-- Implement grouping revision APIs for split/merge/reorder, page-disposition validation, and derived logical PDFs.
-- Ingest confirmed logical documents into Paperless and reconcile asynchronous task results before retrying.
-- Audit exact reuploads without duplicate processing, retain annotated variants, and surface malformed/encrypted/unreadable inputs.
-- Invalidate superseded grouping outputs and make grouping revisions available for the later review UI.
+| ID | Concrete artifact / operation | Contract or failure behavior | Within-phase prerequisites | Focused acceptance checks |
+| --- | --- | --- | --- | --- |
+| P3-T01 | `intake-api` batch/upload/progress operations | Apply approved file/page limits; preserve each source before enqueue; per-file outcomes and access-scoped exact-reupload events; annotated bytes remain distinct | None | Batch with valid, malformed/encrypted and exact-reuploaded PDFs reports each outcome; preservation failure never acknowledged; no duplicate processing |
+| P3-T02 | `page-analysis-worker` and page-evidence records | Account for every page, including blank/unreadable/rotated; prefer adequate embedded text/OCR, selective orientation/vision; stage failures retained | P3-T01 | Rotated and blank fixtures have explicit dispositions; source unchanged; retry reuses stable analysis key without duplicate page records |
+| P3-T03 | `grouping-proposal-worker` | Boundary evidence and continuation cues produce proposed ordered mappings; ambiguous groups blocked; shared BOL with multiple POs stays one group; no PO-only cross-upload merge | P3-T02 | Verified boundaries/terms pages match manifest; repeated header does not force split; uncertain boundary creates actionable issue |
+| P3-T04 | `grouping-api` confirm/split/merge/reorder and `derived-pdf` writer | Revision-guarded ordered page mappings with accountable coverage; no silent loss/unrelated duplication; persist original/revised mappings and immutable derived artifacts | P3-T03 | API rejects omitted/duplicated pages and stale revision; corrected split/merge/reorder PDF matches requested pages; original hash retained |
+| P3-T05 | `grouping-supersession` transaction and invalidation outbox | Atomically retire affected revisions, extraction eligibility, active links/search visibility and old projections; stale in-flight work cannot publish superseded results; retain history | P3-T04 | Correct confirmed grouping while work pending; old revision disappears from active queries, stale completion rejected and cleanup pending/failure visible |
+| P3-T06 | `repository-ingest-worker` and adapter reconciliation operations | Submit only confirmed current groups; persist repository task IDs; reconcile timeout, existing/trash and duplicate outcomes before resubmitting; never delete/reimport to bypass rejection | P3-T05 | Lost response/worker restart resolves to one mapped repository document; failed/trash task has explicit outcome; superseded projection is not treated as current |
+| P3-T07 | `upload-ui` and batch progress projection | Minimal upload and status display with separate source/logical counts, stage failures, review and repository sync state; authorized previews only | P3-T01, P3-T06 | UI upload shows mixed successful/review/failed results; counts update after grouping revision; restricted previews/counts omitted |
+| P3-T08 | Intake/grouping/reconciliation regression fixtures and integration checks | Source/page lineage, duplicate and stale-operation invariants exercised through UI/API and actual repository adapter | P3-T07 | Supplier A batch matches independent mappings; ambiguous grouping remains review; exact reupload, annotated variants, API corrections and timeout recovery verified |
 
 **Expected changes:** Intake/separation worker, grouping APIs, upload/progress UI, adapter extensions, and focused fixtures/tests.
 Do not build the full correction workspace or header extractor here.
@@ -344,15 +375,19 @@ Uncertain grouping stays visibly in review rather than silently proceeding as co
 
 **Inputs:** Phase 3 logical documents and Phase 1 schemas/vendor/normalization decisions.
 
-**Work**
+**Task backlog**
 
-- Add six-type classification with unknown/review handling and type-specific required-header schemas.
-- Extract raw/normalized values, confidence availability, page/location evidence, and versioned run metadata.
-- Implement vendor aliases and self-organization exclusion, label-anchored identifier discrimination, date/money validation, and explicit issues.
-- Implement normalized many-to-many PO links with provisional/reviewed state, safe update transactions, and no fabricated suffixes.
-- Implement header correction APIs, type-change rerun handling, optimistic concurrency, and preservation of reviewed values.
-- Add idempotent provisioning and Paperless projections with explicit synchronization state and sole-writer rules.
-- Align canonical type names and the conflicting GPT prompt aliases only after mappings exist, without treating assistant Apply as completion.
+| ID | Concrete artifact / operation | Contract or failure behavior | Within-phase prerequisites | Focused acceptance checks |
+| --- | --- | --- | --- | --- |
+| P4-T01 | `classification-schemas` and six header response validators | Exactly section 2 types and required headers; nullable unavailable values, evidence/confidence availability and unknown review outcome; Packing Slip input alias only | None | Valid/invalid payloads tested for each type; unsupported type creates review, missing required value cannot appear complete |
+| P4-T02 | `header-extraction-worker` and immutable run persistence | Validate model response before candidate persistence; capture grouping hash and model/prompt/schema/extractor versions; reject stale grouping, malformed/truncated output and incomplete page coverage | P4-T01 | Actual approved model run persists versioned candidates/evidence; timeout/schema failure creates retryable failure or issue, never valid-looking partial result |
+| P4-T03 | `header-normalizers`, vendor/alias records and issue validators | Owner-approved PO/currency rules; raw values retained; label-separated identifiers, source dates, self-vendor exclusion and placeholders treated per sections 2/5/6 | P4-T02 | Supplier B PO differs from supplier order; `IN BODY`, missing date, handwriting/conflicts and own identity remain review; no invented currency/suffix |
+| P4-T04 | `po-link-store` and replace/correct-link operations | Zero/multiple provisional or reviewed links; unique active document/key, namespace per approved contract; revision-guarded canonical links/local lookup/audit/outbox transaction | P4-T03 | Shared BOL retains both links; duplicate key creates no duplicate result; removing link is immediately visible locally; rollback leaves no partial audit/link change |
+| P4-T05 | `header-correction-api` and issue mutations | Authorized revision-guarded typed edits/resolutions; atomic fields, affected PO links, local search data, audit and outbox; save distinct from synchronization | P4-T04 | Competing edits return conflict with current revision; rejected save changes nothing; accepted save survives reload with before/after and actor |
+| P4-T06 | `type-rerun` and candidate-comparison operations | Type change selects new schema, archives incompatible candidates, revalidates reviewed values and queues versioned rerun; explicit comparison acceptance required to replace reviewed values | P4-T05 | Type correction invokes correct validator; rerun leaves reviewed values untouched until acceptance; stale acceptance conflicts and invalid fields block completion |
+| P4-T07 | `repository-provisioning` / projection worker and ownership config | Idempotent canonical type/vendor mappings; one writer per projected field/status; outbox applies only current revisions, sync pending/failed separate; disable competing automatic jobs | P4-T04 | Provision twice without duplicate mappings; failed projection retains local correction with failed sync; stale queued projection cannot restore wrong type/PO |
+| P4-T08 | GPT alias/custom-field prompt integration and manual-use setup | Change conflicting aliases only after canonical mappings/storage exist; keep assistants manual, multi-PO relationships authoritative in application, Apply not an Indexed gate | P4-T07 | Alias fixture maps to six canonical types; multi-PO document not forced into single-field authority; automatic ownership configuration checked |
+| P4-T09 | Header/link/transaction tests and live extraction evaluation | All six schemas and approved fixtures; PO/invoice publication blocked until Phase 5 row completeness; no fabricated confidence | P4-T06, P4-T08 | Compare live values with manifest; test conflicting edits, rollback, rerun preservation, two-PO BOL and projection failures; unknown confidence displayed unavailable |
 
 **Expected changes:** Classification/header extraction, PO-link services, provisioning, projection adapter, correction APIs, prompt changes where necessary, and tests.
 Do not publish PO/invoice documents as complete until Phase 5 supplies their required row checks.
@@ -368,14 +403,17 @@ Perform a live-model extraction comparison against the protected manifest.
 
 **Inputs:** Phase 4 extraction runs, evidence, issues, correction/versioning infrastructure, and logical documents.
 
-**Work**
+**Task backlog**
 
-- Implement PO/invoice table extraction using the section 2 row model and field-level provenance.
-- Handle multipage tables, repeated headers, continuation rows, truncated output, and incomplete page coverage explicitly.
-- Add row add/change/delete/split/merge APIs with stable IDs, ordering, decimal precision, audit, and concurrency guards.
-- Validate row arithmetic and header totals with supported charges/rounding; create discrepancies rather than inventing balancing values.
-- Preserve human-reviewed rows during reruns and provide an explicit comparison when row correspondence is uncertain.
-- Integrate row completeness and unresolved row issues into the Indexed gate.
+| ID | Concrete artifact / operation | Contract or failure behavior | Within-phase prerequisites | Focused acceptance checks |
+| --- | --- | --- | --- | --- |
+| P5-T01 | `row-store` persistence and PO/invoice response schemas | Stable internal row IDs separate from printed numbers; ordered rows/pages, typed decimal cells, field evidence, immutable candidates and reviewed overrides; other types' row extraction remains later | None | Persist fractional quantities/high-precision prices and null optional cells without loss; original candidates immutable; no inferred received quantities |
+| P5-T02 | `table-extraction-worker` | Repeated headers/subtotals not items; continuation rows/pages accounted for; detect truncation and incomplete table/page coverage; stale runs cannot activate rows | P5-T01 | Dense/rotated/multipage fixtures produce full expected rows or blocking issues; truncated response cannot silently activate partial table |
+| P5-T03 | `row-edit-api` add/change/delete/split/merge | Explicit ordered resulting rows and value assignments for split/merge, no guessed arithmetic allocation; revision-guarded rows/issues/local product index/audit/outbox transaction with preserved prior IDs/history | P5-T01 | Each mutation persists after reload; split/merge preserves lineage/order and specified decimals; conflict/invalid edit rolls back all effects |
+| P5-T04 | `row-validation` arithmetic and discrepancy issues | Decimal computations with distinct discount percent/amount and currency context; supported charges/rounding explain totals, otherwise discrepancy; no fabricated adjustment rows | P5-T02, P5-T03 | Fractional/discount fixtures calculate correctly; unsupported total difference creates issue; absent optional bin/weight cells do not block |
+| P5-T05 | `row-rerun-comparison` propose/accept operations | Keep reviewed rows intact; explicit reviewer correspondence for ambiguous matches, additions/deletions and split/merge changes; revision-checked acceptance revalidates and audits | P5-T02, P5-T03 | Rerun after row-boundary edit shows prior/proposed rows without auto-overwrite; ambiguous mapping requires choice; stale comparison acceptance rejected |
+| P5-T06 | `completeness-gate` and publish eligibility operation | One business state per active document; required headers, acceptable PO/invoice coverage, reviewed values and blocking issues gate Indexed; unresolved mandatory information remains review absent approved exception | P5-T04, P5-T05 | Complete reviewed fixture eligible; missing row/page, unresolved arithmetic issue, missing PO or stale grouping ineligible; note/manual Apply cannot bypass |
+| P5-T07 | Row API/database regression tests and live-model row evaluation | Compare complete row sets, not summaries; cover edits, concurrency, reruns and gate transitions across both layouts | P5-T06 | Live Supplier A/B rows checked against originals; add/change/delete/split/merge and conflicting API edits tested; reviewed rows remain after reload/rerun |
 
 **Expected changes:** Row extractor, persistence/services, editing/comparison APIs, completeness validators, and focused tests.
 Use APIs for verification; the full editable grid belongs to Phase 6.
@@ -391,14 +429,17 @@ Use live-model evidence as well as deterministic regression cases.
 
 **Inputs:** Phases 3-5 grouping, header, row, issue, audit, and correction APIs.
 
-**Work**
+**Task backlog**
 
-- Add a filterable review queue with actionable issue reasons and affected field/row/page links.
-- Build the side-by-side PDF workspace with navigation, zoom/rotation, editable headers, canonical type selection, and editable row grid.
-- Add page grouping thumbnails/actions, PO-link correction, evidence-page navigation, and reliable source highlights when available.
-- Wire type reruns and extraction comparisons to explicit acceptance without overwriting reviewed data.
-- Implement issue resolution and indexing-quality publication with audit, unsaved-change protection, concurrency feedback, and visible sync failures.
-- Keep operator/viewer behavior consistent and the PDF visible throughout corrections.
+| ID | Concrete artifact / operation | Contract or failure behavior | Within-phase prerequisites | Focused acceptance checks |
+| --- | --- | --- | --- | --- |
+| P6-T01 | `review-queue-api/ui` with issue filters and targets | Paginated authorized active documents, actionable issue reasons and field/row/page routes; reuse existing business/sync states, no second state model | None | Missing header/row/grouping issues open correct target; restricted documents absent from rows/counts; mixed batch states visible |
+| P6-T02 | `document-workspace` PDF/evidence pane | Authenticated original/derived PDFs and thumbnails; navigation, zoom/rotation and available OCR selection; reliable coordinates only, otherwise page reference | None | Field/row evidence opens correct page beside content; no fabricated highlight/confidence; viewer cannot load restricted PDF/thumbnail |
+| P6-T03 | `header-editor`, `po-link-editor` and type/rerun comparison UI | Typed correction forms call revision APIs; explicit accept/reject for proposed header/type changes; expose conflicts, validation and unsaved-change warnings | P6-T02 | Edit header/remove wrong PO, reload and inspect audit; type rerun preserves reviewed values until acceptance; concurrent edit shows resolution feedback |
+| P6-T04 | `row-grid` and row comparison UI | Add/change/delete/split/merge with explicit cell assignments/order; decimal strings without browser rounding; evidence and ambiguous rerun correspondence controls | P6-T02 | All row mutations persist; fractional values unchanged; ambiguous rerun cannot be silently applied; PDF stays visible |
+| P6-T05 | `grouping-editor` thumbnails and revision controls | Confirm/split/merge/reorder through existing APIs; show superseded revision history and invalidated results; no automatic merge by PO | P6-T02 | Correct boundary through UI; every source page accounted for; old rows/links not displayed as current; blocked/stale revision explained |
+| P6-T06 | `issue-resolution`, publish/history and sync-status UI | Server-enforced eligibility and role checks; atomic resolution/publish audit, conflict feedback, visible local-save versus pending/failed projection and deliberate retry | P6-T01, P6-T03, P6-T04, P6-T05 | Missing required field blocks publish; eligible operator publishes with audit; viewer mutation rejected server-side; sync failure does not undo or mislabel local save |
+| P6-T07 | Review browser/API acceptance suite | Use persistent real API/database state and authorized evidence, including concurrent sessions; no payment approval workflow | P6-T06 | Resolve real exception entirely in UI; exercise grouping, rows, type comparisons, unsaved navigation, reload, history and viewer restrictions |
 
 **Expected changes:** Review UI and only the API adjustments directly required to complete these workflows.
 Do not introduce a second review-state model or a payment approval action.
@@ -413,14 +454,16 @@ Do not introduce a second review-state model or a payment approval action.
 
 **Inputs:** Phase 6 reviewed values, active PO relationships, rows, permissions, and workspace routes.
 
-**Work**
+**Task backlog**
 
-- Add exact PO equality and separately labeled partial search, using canonical relation keys.
-- Add combined header/date/amount/type/vendor filters, supported indexed identifiers, and row-product search.
-- Add stable server-side pagination, result metadata/status/previews, and direct navigation into review.
-- Add related documents based on direct shared PO links, showing which PO connects each result.
-- Implement authorized header/link/row exports and API access with precision/text preservation and spreadsheet safety.
-- Ensure corrections and superseded grouping changes immediately affect local retrieval without waiting for model reruns or Paperless projection.
+| ID | Concrete artifact / operation | Contract or failure behavior | Within-phase prerequisites | Focused acceptance checks |
+| --- | --- | --- | --- | --- |
+| P7-T01 | `search-index-migrations` and exact/partial search API | Approved normalized relation equality versus separately selected partial mode; combine section 6 filters and structured product queries; optional identifiers only when indexed; active revisions only | None | Leading zeros/suffix variants produce no false exact match; shared BOL returned once per PO query; correction/supersession reflected without rerun/sync |
+| P7-T02 | `search-result-api` pagination, counts and preview contracts | Stable server-side ordering with tie-breaker; access filtering before counts/pagination; explicit pending/provisional/review/sync states; protected preview references | P7-T01 | More than 25 authorized results paginate without repeats on unchanged dataset; combined filters work; restricted records absent from counts/previews |
+| P7-T03 | `related-documents-api` | Only direct shared active PO links, deduplicated documents with matching relationships and provisional labels; same access policy as search | P7-T01 | Multi-PO BOL shows both direct links; no unrelated transitive PO file; removed wrong link immediately removes relationship; restricted links hidden |
+| P7-T04 | `export-api` and machine-readable/spreadsheet serializers | Authorized headers/links/rows/issues/status/source IDs; decimal precision and text identifiers preserved; explicit spreadsheet-safe text encoding, no ERP posting | P7-T02, P7-T03 | High-precision decimals and zero-prefixed IDs round-trip; formula-triggering text cannot execute in spreadsheet output; restricted rows/links not exported |
+| P7-T05 | `search-ui`, related navigation and export download controls | Clearly labeled exact/partial modes, combined filters, stable paging and metadata; open existing workspace; pending/unconfirmed status explicit | P7-T02, P7-T03, P7-T04 | Retrieve both verified PO files and same BOL, open evidence, navigate related documents and download scoped export from one experience |
+| P7-T06 | Query/export authorization and retrieval regression suite | Test correction/supersession propagation, precision, pagination and all retrieval surfaces against database-backed cases | P7-T05 | Similar PO does not exact-match; filters/product search work beyond 25; unauthorized counts/PDFs/previews/history/related/export leak nothing; formula and decimal cases pass |
 
 **Expected changes:** Search/query indexes and APIs, search/related/export UI, and regression tests.
 
@@ -434,14 +477,17 @@ Do not introduce a second review-state model or a payment approval action.
 
 **Inputs:** Phase 7 working application, the actual library inventory, and an isolated staging/restore target.
 
-**Work**
+**Task backlog**
 
-- Implement section 8's checkpointed backfill with dry-run/change report, stable existing IDs, candidate legacy values, and superseded-parent handling.
-- Rehearse backfill on an isolated copy before requesting approval for any existing-library mutation.
-- Add application services/storage/health checks to `deploy\azure\compose.yaml` and pin the implementation baseline consistently.
-- Extend backup/restore coverage to structured data, originals, repository state, mappings, and versioned configuration.
-- Verify job leases, repository reconciliation, synchronization retry, access mapping, and rollback under process/dependency interruption.
-- Add actionable job/run diagnostics and minimal setup, migration, restore, and operator instructions to existing documentation.
+| ID | Concrete artifact / operation | Contract or failure behavior | Within-phase prerequisites | Focused acceptance checks |
+| --- | --- | --- | --- | --- |
+| P8-T01 | `backup-restore` tooling and isolated-target guard config | Consistent recoverable database/source/Paperless/mapping/versioned-config backup before schema/config changes; explicit isolated restore target; protect secrets and originals | None | Documented shell invocation creates readable backup manifest; restore command refuses active target; restore into separate target opens source with matching hash |
+| P8-T02 | `backfill-tool` inventory/dry-run/apply/resume operations | Section 8 stable IDs/hashes, legacy candidates/provenance, auditable aliases and ambiguous issues; checkpoints/idempotent keys, accepted derived groups supersede parent only in application; explicit approval boundary | P8-T01 | Dry-run reports changes without writes; isolated double-run creates no duplicate records; interrupted run resumes; notes/metadata/original IDs intact |
+| P8-T03 | `staging-deploy` in `deploy\azure\compose.yaml` and version/config manifest | Pin baseline consistently; application API/worker, separate credentials, persistent storage, transport/access and health checks; no competing automatic extraction | P8-T01 | Clean isolated deployment follows documented commands; readiness works; versions/storage/ownership match approved baseline; credentials absent from source/client |
+| P8-T04 | `migration-rollback` tooling and isolated rehearsal evidence | Restore prior canonical/projection state without erasing originals or audit/new evidence; preserve permission mapping and reviewed values; no deletion/reimport workaround | P8-T02, P8-T03 | Backfill then rollback/restore in isolation; stable IDs, rows, PO links, permissions and originals usable; superseded parent not counted active |
+| P8-T05 | Recovery fault-injection integration checks | Interrupt worker/lease, model, database and repository/sync calls; reconcile submitted tasks before retry; stale revisions fenced and terminal retries deliberate | P8-T03 | Recovered job produces one document/row/link set and truthful audit; local correction remains during sync failure; permission change prevents unauthorized work |
+| P8-T06 | `operations-diagnostics` and existing setup/migration/restore/operator documentation | Safe job/run IDs, stage errors, latency/issue/retry/search metrics; exact shell commands, backup owner and approval boundary; no content/secrets in logs | P8-T04, P8-T05 | Operator locates failed run and deliberately retries; documented restore/rollback commands actually run; small-POC metrics labeled observational |
+| P8-T07 | Isolated migration/deployment/restore acceptance record | Consolidate real evidence with target IDs and protected references; real-library mutation requires separate approval and is not phase completion criterion | P8-T06 | Dry-run, double-run, interrupted resume, fault recovery and separate restore all evidenced; original hashes/permissions/reviewed rows/links checked after restore |
 
 **Expected changes:** Migration/provisioning tooling, deployment configuration, backup/restore integration, and operations tests/documentation.
 Do not modify existing client documents merely to demonstrate migration.
@@ -458,14 +504,16 @@ Unapproved production/library changes are not required to pass this phase.
 
 **Inputs:** Phase 8 deployed isolated environment, approved manifest, and functioning live-model/repository access.
 
-**Work**
+**Task backlog**
 
-- Run the fresh batch-to-separation-to-extraction-to-review-to-search journey through the real UI.
-- Exercise all six types, both vendors/layouts, structured row corrections, shared BOL links, duplicates, permissions, export, and recovery.
-- Record per-gate outcomes and measured extraction/search behavior against independently checked sources.
-- Fix discovered integration defects and rerun affected checks; do not waive required gates because individual phases passed.
-- Update `Demo-Script.md` to demonstrate only newly verified behavior and remove obsolete limitations only when their checks pass.
-- Update the existing technical verification record with commands, versions, outcomes, and honest remaining limitations.
+| ID | Concrete artifact / operation | Contract or failure behavior | Within-phase prerequisites | Focused acceptance checks |
+| --- | --- | --- | --- | --- |
+| P9-T01 | `acceptance-run` manifest-to-section-9 gate matrix and commands | Use deployed isolated environment, approved expectations, fresh batch and real model/repository/browser; record versions and protected evidence; unavailable mandatory case blocks completion | None | Every named gate has a runnable scenario/source; six types, both layouts and synthetic labels covered; no prepared-data or mocked integration substitution |
+| P9-T02 | Fresh upload/separation/extraction/review browser and live-model execution | Byte-preserved sources through grouping, headers/rows, corrections, type reruns/comparisons and gated publish; measure boundary/field/row outcomes separately | P9-T01 | Compare all source pages and complete expected rows; exercise split/merge/reorder, row edits, concurrent saves and missing-field block with persisted audit |
+| P9-T03 | Retrieval/security/recovery/export/restore acceptance execution | Verified two-PO BOL, exact versus partial, combined filters and paging; duplicates/annotated variants; permission checks on every surface; real interruptions and isolated restore | P9-T01 | All corresponding section 9 gates pass; wrong link disappears immediately; restricted counts/history/downloads absent; exports preserve decimals/text and resist formulas |
+| P9-T04 | Bounded integration fixes and regression tests in affected modules | Fix only defects exposed by acceptance; record affected task/gate and rerun failed plus coupled scenarios; never waive gates or expand later features | P9-T02, P9-T03 | All discovered in-scope failures resolved and rerun evidence linked; if none, record no fixes required; unresolved mandatory failure remains Blocked |
+| P9-T05 | Updated `Demo-Script.md` and existing technical verification record | Demonstrate only freshly verified behavior; document commands/versions/per-gate outcomes, observed metrics and honest limitations; fallback explicitly disclosed | P9-T04 | Presenter commands/routes reproduce persistent implementation; obsolete limitation removed only with passing evidence; no sensitive contents/credentials copied |
+| P9-T06 | Final phase/task and gate handoff in existing format | Complete only with every section 9 gate evidenced; identify blocked task/gate/decision otherwise; no separate handoff file or accuracy/latency claims without agreed targets | P9-T05 | Audit gate matrix against actual automated/live/browser outcomes and documentation; fresh journey and restore evidence present; completed/blocked task IDs reported truthfully |
 
 **Expected changes:** Any bounded integration fixes, final regression cases, and concise updates to the existing demo/technical documentation.
 Do not expand into reconciliation, receiving semantics, or production workflow replacement.
