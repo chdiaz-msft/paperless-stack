@@ -1,0 +1,115 @@
+{
+  "cycle_count": 0,
+  "cycles": [],
+  "edge_count": 45,
+  "largest_cycle": 0,
+  "module_count": 29,
+  "modules_in_cycles": 0,
+  "package_cycle_count": 0,
+  "package_cycles": [],
+  "packages": [
+    {
+      "ca": 0,
+      "ce": 0,
+      "instability": 0.0,
+      "package": "documents"
+    },
+    {
+      "ca": 2,
+      "ce": 3,
+      "instability": 0.6,
+      "package": "documents.access"
+    },
+    {
+      "ca": 0,
+      "ce": 1,
+      "instability": 1.0,
+      "package": "documents.apps"
+    },
+    {
+      "ca": 1,
+      "ce": 0,
+      "instability": 0.0,
+      "package": "documents.checks"
+    },
+    {
+      "ca": 3,
+      "ce": 0,
+      "instability": 0.0,
+      "package": "documents.extraction"
+    },
+    {
+      "ca": 0,
+      "ce": 5,
+      "instability": 1.0,
+      "package": "documents.management"
+    },
+    {
+      "ca": 6,
+      "ce": 0,
+      "instability": 0.0,
+      "package": "documents.models"
+    },
+    {
+      "ca": 3,
+      "ce": 0,
+      "instability": 0.0,
+      "package": "documents.paperless"
+    },
+    {
+      "ca": 3,
+      "ce": 3,
+      "instability": 0.5,
+      "package": "documents.processing"
+    },
+    {
+      "ca": 1,
+      "ce": 0,
+      "instability": 0.0,
+      "package": "documents.repositories"
+    },
+    {
+      "ca": 2,
+      "ce": 4,
+      "instability": 0.667,
+      "package": "documents.search"
+    },
+    {
+      "ca": 2,
+      "ce": 4,
+      "instability": 0.667,
+      "package": "documents.sync"
+    },
+    {
+      "ca": 5,
+      "ce": 0,
+      "instability": 0.0,
+      "package": "documents.types"
+    },
+    {
+      "ca": 1,
+      "ce": 7,
+      "instability": 0.875,
+      "package": "documents.views"
+    },
+    {
+      "ca": 0,
+      "ce": 0,
+      "instability": 0.0,
+      "package": "poc"
+    },
+    {
+      "ca": 0,
+      "ce": 0,
+      "instability": 0.0,
+      "package": "poc.settings"
+    },
+    {
+      "ca": 0,
+      "ce": 2,
+      "instability": 1.0,
+      "package": "poc.urls"
+    }
+  ],
+  "propagation_cost": 0.1153
+}

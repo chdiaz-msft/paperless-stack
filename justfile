@@ -30,7 +30,7 @@ db:
     until docker exec {{ test_db }} pg_isready -U postgres -d documents >/dev/null 2>&1; do sleep 1; done
 
 # Every guardrail, in order. Stops at the first failure.
-check: lock format lint types architecture hygiene templates django tests security
+check: lock format lint types architecture futures hygiene templates django tests security
 
 lock:
     uv lock --check
@@ -46,6 +46,20 @@ types:
 
 architecture:
     PYTHONPATH=app uv run lint-imports .importlinter
+
+# Static coupling ratchet: no new import cycles, propagation cost may not rise > 1pp. See tools/futures/README.md.
+futures:
+    bash tools/futures/run.sh --static-only
+    uv run python tools/futures/check_ratchet.py tools/futures/baseline-static-py.json reports/futures/static-py.json
+
+# Full futures report incl. change history (hotspots, change coupling). Report only, never a gate.
+futures-report:
+    bash tools/futures/run.sh
+
+# Accept the current static metrics as the new baseline (only after an improvement, or a reviewed regression).
+futures-baseline:
+    bash tools/futures/run.sh --static-only
+    cp reports/futures/static-py.json tools/futures/baseline-static-py.json
 
 hygiene:
     uv run deptry .
