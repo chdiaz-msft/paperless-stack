@@ -1,3 +1,4 @@
 deploy/azure/*.sh text eol=lf
 deploy/azure/cloud-init.yaml text eol=lf
 paperless-ai/prompt-entrypoint.sh text eol=lf
+tools/futures/*.sh text eol=lf
