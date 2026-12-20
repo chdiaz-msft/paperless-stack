@@ -27,6 +27,9 @@ const status = $("#pdf-status");
 const pageInput = $("#pdf-page");
 let pdfjs, pdf, rendering;
 let current = data.pages[0], zoom = 1, angle = 0, renderId = 0;
+const regions = data.regions ?? { headers: {}, rows: {} };
+let shown = null;   // The rendered page: its number, pdf.js page, viewport and highlight layer.
+let marked = null;  // The highlighted value: {page, rect, reveal}. Rects are unrotated top-left PDF points.
 
 async function showPage(number = current) {
   if (!Number.isInteger(number) || number < 1 || number > data.page_count) return;
@@ -42,6 +45,7 @@ async function showPage(number = current) {
   rendering?.cancel();
   status.textContent = `Loading page ${current}…`;
   sheet.replaceChildren();
+  shown = null;
   try {
     const page = await pdf.getPage(number);
     if (id !== renderId) return;
@@ -63,7 +67,12 @@ async function showPage(number = current) {
     const text = element("div");
     text.className = "rv-text";
     text.style.setProperty("--scale-factor", scale);
-    sheet.replaceChildren(canvas, text);
+    const marks = element("div");
+    marks.className = "rv-marks";
+    marks.setAttribute("aria-hidden", "true");
+    sheet.replaceChildren(canvas, text, marks);
+    shown = { number, page, viewport, marks };
+    drawMark();
     status.textContent = `Page ${number} · ${data.pages.includes(number) ? "Current document" : "Other group"}`;
     const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport });
     await layer.render();
@@ -88,6 +97,37 @@ $("#zoom-fit").onclick = () => resize(0);
 $("#zoom-in").onclick = () => resize(1.25);
 $("#rotate").onclick = () => { angle = (angle + 90) % 360; showPage(); };
 new ResizeObserver(() => showPage()).observe(scroll);
+
+function drawMark() {
+  if (!shown) return;
+  shown.marks.replaceChildren();
+  if (marked?.page !== shown.number) return;
+  const [left, , , top] = shown.page.view;
+  const [x0, y0, x1, y1] = marked.rect;
+  const pad = 2;
+  const [a, b, c, d] = shown.viewport.convertToViewportRectangle(
+    [left + x0 - pad, top - y1 - pad, left + x1 + pad, top - y0 + pad]);
+  const box = element("div");
+  box.className = "rv-mark";
+  Object.assign(box.style, {
+    left: `${Math.min(a, c)}px`, top: `${Math.min(b, d)}px`,
+    width: `${Math.abs(c - a)}px`, height: `${Math.abs(d - b)}px`,
+  });
+  shown.marks.append(box);
+  if (!marked.reveal) return;
+  marked.reveal = false;
+  // Scroll only the preview, never the review form.
+  const view = scroll.getBoundingClientRect(), mark = box.getBoundingClientRect();
+  if (mark.top < view.top || mark.bottom > view.bottom) scroll.scrollTop += mark.top - view.top - (view.height - mark.height) / 2;
+  if (mark.left < view.left || mark.right > view.right) scroll.scrollLeft += mark.left - view.left - (view.width - mark.width) / 2;
+}
+
+// Highlight where a value was found on its source page, or clear the highlight.
+function mark(region, rect = region?.rect) {
+  marked = region && rect ? { page: region.page, rect, reveal: true } : null;
+  if (marked && current !== marked.page) showPage(marked.page);
+  else drawMark();
+}
 
 function evidence(page) {
   return button(`p. ${page}`, () => showPage(page), `View source page ${page}`);
@@ -126,10 +166,17 @@ function renderHeaders() {
     input.oninput = () => { headers[key] = multiline ? input.value.split("\n") : input.value; };
     block.append(label);
     const source = data.evidence[key];
-    if (source) {
-      block.append(evidence(source));
-      input.onfocus = () => followEvidence(source);
-    }
+    if (source) block.append(evidence(source));
+    const located = regions.headers[key] ?? {};
+    const locate = () => {
+      // A PO list highlights the PO on the caret's line. Edited values keep no position.
+      const caretLine = input.value.slice(0, input.selectionStart).split("\n").length - 1;
+      const region = located[multiline ? input.value.split("\n")[caretLine]?.trim() : data.headers[key]];
+      mark(region);
+      if (!region && source) followEvidence(source);
+    };
+    input.onfocus = locate;
+    if (multiline) input.onclick = input.onkeyup = locate;
     block.append(input);
     if (multiline) {
       block.append(element("small", "One PO per line. Remove a line to unlink it when saved."));
@@ -144,6 +191,7 @@ function renderHeaders() {
   }
 }
 if (data.evidence.DOC_TYPE) type.before(evidence(data.evidence.DOC_TYPE));
+type.onfocus = () => mark(regions.headers.DOC_TYPE?.[data.doc_type]);
 type.onchange = renderHeaders;
 
 const rows = copy(data.rows);
@@ -206,7 +254,13 @@ function renderRows(focusIndex) {
       input.readOnly = locked;
       if (data.numeric.includes(key)) input.inputMode = "decimal";
       const refs = detail?.evidence.fields?.[key] ?? [];
-      input.onfocus = () => followEvidence(refs.find(n => pagesOf(row).includes(n)) ?? row.page);
+      input.onfocus = () => {
+        // Rows keep the position they were extracted at, while they stay on that page.
+        const located = row.id ? regions.rows[row.id] : null;
+        const region = located?.page === row.page ? located : null;
+        mark(region, region?.cells[key] ?? region?.rect);
+        if (!region) followEvidence(refs.find(n => pagesOf(row).includes(n)) ?? row.page);
+      };
       input.oninput = () => { row[key] = input.value || null; };
       const cell = tr.insertCell();
       cell.append(input);

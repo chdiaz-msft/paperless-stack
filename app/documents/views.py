@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from . import extraction
+from . import extraction, regions
 from .access import editable, restricted_sources, sources, visible
 from .models import Batch, Document, Event, Projection, Source, Upload
 from .processing import (NUMERIC, ROW_FIELDS, ROW_TYPES, StaleProposal, apply_values, checked_proposal,
@@ -135,6 +135,7 @@ def payload(doc, user):
                      "doc_type": d.doc_type, "headers": d.headers,
                      "rows": [line.cells for line in d.lines.all()]} for d in retired],
         "page_issues": {str(n): page.get("issues", []) for n, page in enumerate(doc.source.analysis, 1)},
+        "regions": regions.locate(bytes(doc.source.data), doc.source.analysis, current),
         "ocr": {str(n): page["text"] for n, page in enumerate(doc.source.analysis, 1)
                 if page.get("method") == "offline_ocr"},
         "numeric": sorted(NUMERIC),
