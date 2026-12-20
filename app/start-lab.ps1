@@ -3,7 +3,8 @@
     Start the already-provisioned document lab with one command.
 
 .DESCRIPTION
-    Starts Docker Desktop if needed, the lab database, the optional Paperless
+    Starts Docker Desktop if needed, the lab database (applying any pending
+    schema migrations), the optional Paperless
     repository, then the web server, worker and repository sync as background
     processes logging to .local\logs. Opens the browser once the site answers.
     Press Ctrl+C to stop everything this script started.
@@ -104,6 +105,9 @@ $started = @()
 try {
     Write-Step 'Starting lab database'
     Invoke-Checked docker compose --env-file $labEnv up --wait db
+
+    Write-Step 'Applying database migrations'
+    Invoke-Checked $py manage.py migrate --no-input
 
     if (-not $NoRepository) {
         Write-Step 'Starting Paperless repository (port 58081)'

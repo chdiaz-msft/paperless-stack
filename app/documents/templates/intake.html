@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block content %}
 <h1>Batch intake</h1>
 {% if perms.documents.change_document %}
@@ -10,20 +11,24 @@
   <button>Queue files</button>
 </form>
 {% endif %}
-<p>Refresh to see worker progress. <a href="{% url 'intake' %}">Refresh batches</a></p>
+<p id="intake-live" data-status-url="{% url 'intake_status' %}">Progress updates automatically while files are processed. <a href="{% url 'intake' %}">Refresh batches</a></p>
 {% for batch in batches %}
-  <section class="panel">
+  <section class="panel" data-batch="{{ batch.pk }}">
     <h2>{{ batch.created_at|date:"Y-m-d H:i:s" }} UTC &middot; {{ batch.uploads.all|length }} files
       &middot; {{ batch.source_count }} unique sources &middot; {{ batch.document_count }} logical documents</h2>
     <small>Batch {{ batch.pk }}</small>
     {% for upload in batch.uploads.all %}
-      <article>
+      <article{% if upload.source %} data-source="{{ upload.source.pk }}" data-state="{{ upload.source.state }}"{% endif %}>
         <strong>{{ upload.filename }}</strong>
         {% if upload.outcome != "Received" %} &middot; {{ upload.outcome }}{% endif %}
         {% with source=upload.source %}
         {% if source %}
-          <p>{{ source.state }} &middot; {{ source.current|length }} documents &middot; Attempt {{ source.attempts }}
+          <p><span class="source-state" aria-live="polite">{{ source.state }}{% if source.state == "Processing" and source.progress.stage %} &middot; {{ source.progress.stage }}{% if source.progress.total %} {{ source.progress.done }} of {{ source.progress.total }}{% endif %}{% endif %}</span>
+            &middot; {{ source.current|length }} documents &middot; Attempt {{ source.attempts }}
             &middot; <a href="{% url 'original' source.pk %}" download>Download original</a></p>
+          <progress class="source-progress" aria-label="Processing {{ upload.filename }}"
+            max="{{ source.progress.total|default:1 }}" value="{{ source.progress.done|default:0 }}"
+            {% if source.state != "Processing" %}hidden{% endif %}></progress>
           {% if source.error %}
             <p class="error">{{ source.error }}</p>
             {% if source.state == "Failed" and perms.documents.change_document %}
@@ -44,4 +49,5 @@
 {% empty %}
   <p>No batches yet.</p>
 {% endfor %}
+<script src="{% static 'intake.js' %}" defer></script>
 {% endblock %}

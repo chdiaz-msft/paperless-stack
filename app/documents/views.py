@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import uuid
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
@@ -66,6 +67,24 @@ def intake(request):
         batch.source_count = len(unique)
         batch.document_count = sum(len(source.current) for source in unique.values())
     return render(request, "intake.html", {"batches": batches})
+
+
+@login_required
+@permission_required("documents.view_document", raise_exception=True)
+@require_GET
+@never_cache
+def intake_status(request):
+    """Live progress for the intake page; same visibility as intake()."""
+    ids = []
+    for value in request.GET.getlist("id")[:100]:
+        try:
+            ids.append(uuid.UUID(value))
+        except ValueError:
+            return JsonResponse({"error": "Invalid source ID."}, status=400)
+    rows = (Source.objects.filter(pk__in=ids, upload__batch__owner=request.user)
+            .exclude(pk__in=restricted_sources(request.user)).distinct()
+            .values("id", "state", "progress", "error"))
+    return JsonResponse({"sources": {str(row.pop("id")): row for row in rows}})
 
 
 @login_required

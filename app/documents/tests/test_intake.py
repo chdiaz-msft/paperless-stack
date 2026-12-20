@@ -149,7 +149,7 @@ class IntakeRecovery(TransactionTestCase):
         self.upload(self.data)
         original = extraction.analyze
 
-        def stale(data):
+        def stale(data, on_page=None):
             Source.objects.update(lease=timezone.now() - timedelta(seconds=1))
             with patch.object(extraction, "analyze", original):
                 self.assertTrue(process_one())
@@ -217,3 +217,64 @@ class IntakeRecovery(TransactionTestCase):
             self.assertEqual(pdf.page_count, 2)
             self.assertIn("source page 3", pdf[0].get_text())
             self.assertIn("source page 1", pdf[1].get_text())
+
+
+@override_settings(LAB_REPOSITORY_URL="")
+class LiveProgress(TransactionTestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user("progress")
+        self.owner.user_permissions.set(Permission.objects.filter(
+            content_type__app_label="documents", codename__in=["view_document", "change_document"]))
+        self.client.force_login(self.owner)
+        self.data = (settings.BASE_DIR.parent / "phase1" / "fixtures" / "supplier-a.pdf").read_bytes()
+        files = [SimpleUploadedFile("a.pdf", self.data)]
+        self.client.post(reverse("intake"), {"pdf": files})
+        self.source = Source.objects.get()
+
+    def status(self, *ids):
+        return self.client.get(reverse("intake_status"), {"id": [str(i) for i in ids]})
+
+    def test_worker_reports_page_and_extraction_progress(self):
+        from documents import processing
+        seen = []
+        original = processing._report
+
+        def record(job, stage, done, total):
+            original(job, stage, done, total)
+            seen.append(Source.objects.get(pk=job.pk).progress)
+
+        with patch.object(processing, "_report", side_effect=record):
+            self.assertTrue(process_one())
+        pages = [p for p in seen if p["stage"] == "Reading pages"]
+        self.assertEqual([p["done"] for p in pages], list(range(1, 11)))
+        self.assertTrue(all(p["total"] == 10 for p in pages))
+        self.assertEqual(seen[-1], {"stage": "Extracting documents", "done": 0, "total": 8})
+        self.assertEqual(self.status(self.source.pk).json()["sources"][str(self.source.pk)]["state"], "Processed")
+
+    def test_lost_lease_cannot_write_progress(self):
+        from documents import processing
+        self.source.state, self.source.lease = "Processing", timezone.now() + timedelta(minutes=10)
+        self.source.save()
+        stale = Source.objects.get(pk=self.source.pk)
+        stale.lease = timezone.now() - timedelta(minutes=1)
+        processing._report(stale, "Reading pages", 1, 10)
+        self.assertEqual(Source.objects.get().progress, {})
+
+    def test_status_is_scoped_to_own_batches_and_validates_ids(self):
+        body = self.status(self.source.pk).json()["sources"]
+        self.assertEqual(body[str(self.source.pk)], {"state": "Received", "progress": {}, "error": ""})
+        self.assertEqual(self.status("not-a-uuid").status_code, 400)
+        other = User.objects.create_user("other")
+        other.user_permissions.set(Permission.objects.filter(
+            content_type__app_label="documents", codename="view_document"))
+        self.client.force_login(other)
+        self.assertEqual(self.status(self.source.pk).json(), {"sources": {}})
+        self.client.force_login(User.objects.create_user("nobody"))
+        self.assertEqual(self.status(self.source.pk).status_code, 403)
+
+    def test_intake_page_renders_live_progress_markup(self):
+        response = self.client.get(reverse("intake"))
+        self.assertContains(response, f'data-source="{self.source.pk}" data-state="Received"')
+        self.assertContains(response, reverse("intake_status"))
+        self.assertContains(response, "intake.js")
+        self.assertNotContains(response, "Refresh to see worker progress")

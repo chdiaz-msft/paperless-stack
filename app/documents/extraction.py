@@ -154,8 +154,11 @@ class InvalidPDF(ValueError):
     """An input problem with a message safe to display to the uploader."""
 
 
-def analyze(data: bytes):
-    """Preserve page positions even where embedded text cannot be read."""
+def analyze(data: bytes, on_page=None):
+    """Preserve page positions even where embedded text cannot be read.
+
+    on_page(done, total) is called after each page so callers can report progress.
+    """
     try:
         pdf = pymupdf.open(stream=data, filetype="pdf")
     except _PDF_ERRORS as error:
@@ -208,6 +211,8 @@ def analyze(data: bytes):
                 issues.append("unreadable")
             pages.append({"text": text, "issues": issues, "rotation": rotation,
                           "method": method if text else "none"})
+            if on_page:
+                on_page(index + 1, pdf.page_count)
     return pages
 
 

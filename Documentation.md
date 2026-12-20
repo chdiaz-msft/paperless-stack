@@ -6,7 +6,7 @@ The `app` workspace is separate from the shared Paperless installation and the h
 Use synthetic PDFs only.
 **Already provisioned:** open [Document lab](http://127.0.0.1:58080/) directly if running.
 Do not reseed, reset accounts or launch duplicate workers.
-**One command:** from `app`, run `.\start-lab.ps1` (or double-click `start-lab.cmd`). It starts Docker Desktop if needed, the database, the repository, the web server, worker and sync, logs to `.local\logs`, and stops them all on Ctrl+C. Add `-NoRepository` for the database-only lab, `-KeepContainers` to leave Docker up, or run `-Stop` to clean up after a closed window. The manual steps below remain equivalent.
+**One command:** from `app`, run `.\start-lab.ps1` (or double-click `start-lab.cmd`). It starts Docker Desktop if needed, the database (applying pending migrations), the repository, the web server, worker and sync, logs to `.local\logs`, and stops them all on Ctrl+C. Add `-NoRepository` for the database-only lab, `-KeepContainers` to leave Docker up, or run `-Stop` to clean up after a closed window. The manual steps below remain equivalent.
 To resume the repository-enabled lab with both Compose stacks already healthy, open three PowerShell terminals in `app`.
 In **each**, set `$env:LAB_ENABLE_REPOSITORY='1'` and `$py='.\.venv\Scripts\python.exe'`, then run one command per terminal:
 
@@ -39,6 +39,7 @@ Keep initial passwords private in the indicated protected directory, rotate with
 The development server's `--insecure` flag serves local static assets with Django debug mode off; never expose this server externally.
 For new uploads, run `.\.venv\Scripts\python manage.py worker` from `app` in another terminal, or add `--once` to drain the queue.
 Run `manage.py rehearse` without `--apply` to preview missing fixtures.
+The **Batches** page shows live worker progress (pages read, then documents extracted) and refreshes a batch when its files finish; no manual refresh is needed.
 The local parser targets two synthetic layouts, not arbitrary vendor forms.
 Optional Windows English OCR verifies the synthetic continuation against a rendered layout; image-only pages remain review items.
 `manage.py suggest_synthetic <document-uuid>` uses the configured model only for hash-allowlisted synthetic Supplier A/B source text, never reviewer edits.

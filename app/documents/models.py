@@ -28,6 +28,8 @@ class Source(Record):
     attempts = models.PositiveIntegerField(default=0)
     lease = models.DateTimeField(null=True)
     error = models.TextField(blank=True)
+    # Worker progress for the live intake view: {"stage", "done", "total"}.
+    progress = models.JSONField(default=dict)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["owner", "sha256"], name="owned_source")]

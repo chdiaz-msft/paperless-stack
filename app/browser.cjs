@@ -33,7 +33,7 @@ async function run() {
     process.stdout.write("uploaded\n");
     await once(process.stdin, "data");
     process.stdin.pause();
-    await page.reload();
+    // No reload: the intake page polls the worker and refreshes the batch itself.
     await expect(supplier).toContainText("8 documents");
     const exception = page.locator("article").filter({ hasText: "exceptions.pdf" });
     const correctionUrl = await exception.getByRole("link", { name: "Pick List · pp. 1", exact: true }).getAttribute("href");

@@ -503,6 +503,12 @@ def _permitted(source):
         ("documents.view_document", "documents.change_document"))
 
 
+def _report(job, stage, done, total):
+    # Autocommit write so the intake page sees it mid-job; a lost lease updates nothing.
+    Source.objects.filter(pk=job.pk, state="Processing", lease=job.lease).update(
+        progress={"stage": stage, "done": done, "total": total})
+
+
 def process_one(owner=None):
     now = timezone.now()
     with transaction.atomic():
@@ -524,13 +530,16 @@ def process_one(owner=None):
         job.state = "Processing"
         job.attempts += 1
         job.lease = now + timedelta(minutes=10)
-        job.save(update_fields=["state", "attempts", "lease"])
+        job.progress = {"stage": "Starting", "done": 0, "total": 0}
+        job.save(update_fields=["state", "attempts", "lease", "progress"])
     analysis = None
     try:
-        analysis = job.analysis or extraction.analyze(bytes(job.data))
+        analysis = job.analysis or extraction.analyze(
+            bytes(job.data), on_page=lambda done, total: _report(job, "Reading pages", done, total))
         # Preserve completed page analysis independently of proposal annotations.
         pages = deepcopy(analysis)
         groups = extraction.propose(pages)
+        _report(job, "Extracting documents", 0, len(groups))
         with transaction.atomic():
             source = _leased(job)
             if not source:
