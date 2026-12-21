@@ -22,6 +22,10 @@ NUMERIC = {key for key in ROW_FIELDS if key.endswith("_QUANTITY")} | {
     "UNIT_PRICE", "LINE_AMOUNT", "DISCOUNT_AMOUNT", "DISCOUNT_PERCENT", "LINE_WEIGHT",
 }
 VERSION = "embedded-text-v3/schema-3"
+# A worker holds a source for LEASE past its last progress report, plus an
+# allowance for the work still ahead, so very large stacks are not reclaimed mid-run.
+LEASE = timedelta(minutes=10)
+PER_ITEM = timedelta(seconds=3)
 
 
 class StaleProposal(ValueError):
@@ -457,7 +461,9 @@ def group(source, groups, actor, note=""):
     source.state = "Processed"
     source.lease = None
     source.error = ""
-    source.save(update_fields=["revision", "state", "analysis", "lease", "error"])
+    if not old:
+        source.segmented_by = "qr" if any(page.get("qr") for page in source.analysis) else "content"
+    source.save(update_fields=["revision", "state", "analysis", "lease", "error", "segmented_by"])
     Document.objects.filter(pk__in=[d.pk for d in changed]).update(active=False)
     current = []
     pending = []
@@ -467,7 +473,10 @@ def group(source, groups, actor, note=""):
             doc = Document.objects.create(source=source, pages=pages, grouping_revision=source.revision,
                                           group_position=position)
         if not old and any("ambiguous_boundary" in source.analysis[n - 1]["issues"] for n in pages):
-            doc.issues = ["ambiguous_boundary", "Confirm or correct page grouping before extraction."]
+            notes = [source.analysis[n - 1]["boundary_note"] for n in pages
+                     if source.analysis[n - 1].get("boundary_note")]
+            doc.issues = ["ambiguous_boundary",
+                          *dict.fromkeys(notes), "Confirm or correct page grouping before extraction."]
             doc.save(update_fields=["issues"])
             pending.append(pages)
         elif tuple(pages) not in keep or "ambiguous_boundary" in doc.issues:
@@ -505,8 +514,11 @@ def _permitted(source):
 
 def _report(job, stage, done, total):
     # Autocommit write so the intake page sees it mid-job; a lost lease updates nothing.
-    Source.objects.filter(pk=job.pk, state="Processing", lease=job.lease).update(
-        progress={"stage": stage, "done": done, "total": total})
+    # Each report renews the lease for the remaining work.
+    lease = timezone.now() + LEASE + PER_ITEM * max(total - done, 0)
+    if Source.objects.filter(pk=job.pk, state="Processing", lease=job.lease).update(
+            progress={"stage": stage, "done": done, "total": total}, lease=lease):
+        job.lease = lease
 
 
 def process_one(owner=None):
@@ -529,7 +541,7 @@ def process_one(owner=None):
             return True
         job.state = "Processing"
         job.attempts += 1
-        job.lease = now + timedelta(minutes=10)
+        job.lease = now + LEASE
         job.progress = {"stage": "Starting", "done": 0, "total": 0}
         job.save(update_fields=["state", "attempts", "lease", "progress"])
     analysis = None
@@ -538,7 +550,7 @@ def process_one(owner=None):
             bytes(job.data), on_page=lambda done, total: _report(job, "Reading pages", done, total))
         # Preserve completed page analysis independently of proposal annotations.
         pages = deepcopy(analysis)
-        groups = extraction.propose(pages)
+        groups = extraction.propose(pages, expected=job.expected_documents)
         _report(job, "Extracting documents", 0, len(groups))
         with transaction.atomic():
             source = _leased(job)

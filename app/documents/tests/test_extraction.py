@@ -155,9 +155,11 @@ class ExtractionTests(TestCase):
         with self.assertRaisesRegex(ValueError, "Encrypted"):
             analyze(encrypted)
 
-    def test_page_limit_checked_before_analysis(self):
+    def test_large_stacks_have_no_page_limit(self):
         with pymupdf.open() as pdf:
             for _ in range(201):
                 pdf.new_page()
-            with self.assertRaisesRegex(ValueError, "200"):
-                analyze(pdf.tobytes())
+            seen = []
+            pages = analyze(pdf.tobytes(), on_page=lambda done, total: seen.append((done, total)))
+        self.assertEqual(len(pages), 201)
+        self.assertEqual(seen[-1], (201, 201))

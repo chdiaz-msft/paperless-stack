@@ -6,8 +6,12 @@
 <form class="panel" method="post" enctype="multipart/form-data">
   {% csrf_token %}
   <h2>Upload synthetic PDFs</h2>
-  <p>Local evaluation only. Up to 25 files, 25 MiB and 200 pages per PDF.</p>
+  <p>Local evaluation only. Up to 25 files and {{ max_upload_mib }} MiB per PDF, any number of pages.</p>
+  <p>Scanned stack? Put a QR sticker on the first page of each document and the worker splits the stack there.
+    <a href="{% url 'sticker_sheet' %}?start=1&amp;count={{ sticker_sheet }}" download>Print numbered QR stickers</a></p>
   <input type="file" name="pdf" accept="application/pdf" multiple required aria-label="Choose PDFs">
+  <label>Expected documents (optional, one stack PDF)
+    <input type="number" name="expected_documents" min="1" max="100000" inputmode="numeric"></label>
   <button>Queue files</button>
 </form>
 {% endif %}
@@ -24,7 +28,8 @@
         {% with source=upload.source %}
         {% if source %}
           <p><span class="source-state" aria-live="polite">{{ source.state }}{% if source.state == "Processing" and source.progress.stage %} &middot; {{ source.progress.stage }}{% if source.progress.total %} {{ source.progress.done }} of {{ source.progress.total }}{% endif %}{% endif %}</span>
-            &middot; {{ source.current|length }} documents &middot; Attempt {{ source.attempts }}
+            &middot; {{ source.current|length }} documents{% if source.segmented_by == "qr" %} split by QR stickers{% endif %}{% if source.expected_documents %} (expected {{ source.expected_documents }}){% endif %}
+            &middot; Attempt {{ source.attempts }}
             &middot; <a href="{% url 'original' source.pk %}" download>Download original</a></p>
           <progress class="source-progress" aria-label="Processing {{ upload.filename }}"
             max="{{ source.progress.total|default:1 }}" value="{{ source.progress.done|default:0 }}"
@@ -38,7 +43,7 @@
           {% for doc in source.current %}
             <p><a href="{% url 'review' doc.pk %}">{{ doc.doc_type|default:"Unclassified" }} &middot; pp. {{ doc.pages|join:", " }}</a> &mdash; {{ doc.state }} &middot; {{ doc.sync_state }}</p>
             {% if "ambiguous_boundary" in doc.issues %}
-              <p class="error">Ambiguous boundary: confirm or correct page grouping before extraction.</p>
+              <p class="error">Ambiguous boundary: {% for note in doc.issues|slice:"1:-1" %}{{ note }} {% endfor %}Confirm or correct page grouping before extraction.</p>
             {% endif %}
           {% endfor %}
         {% endif %}

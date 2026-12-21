@@ -10,6 +10,7 @@ urlpatterns = [
     path("export/", search.export, name="export"),
     path("intake/", views.intake, name="intake"),
     path("intake/status/", views.intake_status, name="intake_status"),
+    path("intake/stickers.pdf", views.sticker_sheet, name="sticker_sheet"),
     path("retry/<uuid:pk>/", views.retry, name="retry"),
     path("sources/<uuid:pk>/", views.original, name="original"),
     path("documents/<uuid:pk>/", views.review, name="review"),

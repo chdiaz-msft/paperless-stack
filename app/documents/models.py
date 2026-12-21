@@ -30,6 +30,10 @@ class Source(Record):
     error = models.TextField(blank=True)
     # Worker progress for the live intake view: {"stage", "done", "total"}.
     progress = models.JSONField(default=dict)
+    # Optional operator count for a QR-stickered stack; a mismatch blocks auto-confirmation.
+    expected_documents = models.PositiveIntegerField(null=True)
+    # How the worker first split the source: "qr" stickers or "content" heuristics.
+    segmented_by = models.CharField(max_length=16, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["owner", "sha256"], name="owned_source")]

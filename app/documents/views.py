@@ -3,6 +3,7 @@ import io
 import json
 import uuid
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import PermissionDenied
@@ -14,7 +15,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from . import extraction
+from . import extraction, stickers
 from .access import editable, restricted_sources, sources, visible
 from .models import Batch, Document, Event, Projection, Source, Upload
 from .processing import (NUMERIC, ROW_FIELDS, ROW_TYPES, StaleProposal, apply_values, checked_proposal,
@@ -34,12 +35,19 @@ def intake(request):
         files = request.FILES.getlist("pdf")
         if not 1 <= len(files) <= 25:
             return HttpResponse("Choose 1 to 25 PDFs.", status=400)
+        expected = request.POST.get("expected_documents", "").strip()
+        if expected:
+            if not expected.isdigit() or not 1 <= int(expected) <= 100_000:
+                return HttpResponse("Expected documents must be a whole number from 1 to 100000.", status=400)
+            if len(files) != 1:
+                return HttpResponse("Expected documents applies to one stack PDF at a time.", status=400)
+        limit = settings.LAB_MAX_UPLOAD_MIB
         with transaction.atomic():
             batch = Batch.objects.create(owner=request.user)
             for file in files:
                 upload = Upload(batch=batch, filename=file.name)
-                if not file.size or file.size > 25 * 1024 * 1024:
-                    upload.outcome = "Rejected: empty file or over 25 MiB"
+                if not file.size or file.size > limit * 1024 * 1024:
+                    upload.outcome = f"Rejected: empty file or over {limit} MiB"
                 else:
                     try:
                         data = file.read()
@@ -48,7 +56,8 @@ def intake(request):
                         with transaction.atomic():
                             upload.source, created = Source.objects.get_or_create(
                                 owner=request.user, sha256=hashlib.sha256(data).hexdigest(),
-                                defaults={"filename": file.name, "data": data})
+                                defaults={"filename": file.name, "data": data,
+                                          "expected_documents": int(expected) if expected else None})
                         upload.outcome = "Received" if created else "Exact duplicate"
                     except (DatabaseError, OSError):
                         upload.source = None
@@ -66,7 +75,24 @@ def intake(request):
         unique = {item.source_id: item.source for item in batch.uploads.all() if item.source_id}
         batch.source_count = len(unique)
         batch.document_count = sum(len(source.current) for source in unique.values())
-    return render(request, "intake.html", {"batches": batches})
+    return render(request, "intake.html", {"batches": batches, "max_upload_mib": settings.LAB_MAX_UPLOAD_MIB,
+                                           "sticker_sheet": stickers.PER_SHEET})
+
+
+@login_required
+@permission_required("documents.view_document", raise_exception=True)
+@require_GET
+def sticker_sheet(request):
+    """Printable numbered QR stickers for the first page of each document in a stack."""
+    try:
+        start = int(request.GET.get("start", 1))
+        count = int(request.GET.get("count", stickers.PER_SHEET))
+    except ValueError:
+        return HttpResponse("start and count must be whole numbers.", status=400)
+    if not (1 <= start <= 99_999 and 1 <= count <= stickers.MAX_STICKERS and start + count <= 100_000):
+        return HttpResponse(f"Choose 1 to {stickers.MAX_STICKERS} stickers numbered below 100000.", status=400)
+    return FileResponse(io.BytesIO(stickers.sheet(start, count)), content_type="application/pdf",
+                        filename=f"qr-stickers-{start:04d}-{start + count - 1:04d}.pdf")
 
 
 @login_required

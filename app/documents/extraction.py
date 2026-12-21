@@ -4,7 +4,9 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
+import numpy
 import pymupdf
+import zxingcpp
 
 
 ROW_FIELDS = (
@@ -35,6 +37,27 @@ _PDF_ERRORS = (RuntimeError, ValueError, pymupdf.mupdf.FzErrorBase)
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 PLACEHOLDERS = {"IN BODY", "N/A", "NA", "UNKNOWN", "TBD", "-", "NONE", "NULL",
                 "NOT AVAILABLE", "NOT PROVIDED", "SEE BODY", "NOT APPLICABLE"}
+
+
+# A QR sticker or stamp on the first page of each document in a scanned stack.
+# "DLAB-DOC" alone, or "DLAB-DOC:<n>" for numbered stickers (n checks for gaps).
+QR_PREFIX = "DLAB-DOC"
+_QR = re.compile(r"DLAB-DOC(?::([0-9]{1,9}))?")
+_QR_DPI = 150
+
+
+def qr_payload(number=None):
+    return QR_PREFIX if number is None else f"{QR_PREFIX}:{number:04d}"
+
+
+def _qr(page):
+    """Return the document-start QR payload on a page, or None."""
+    pixmap = page.get_pixmap(dpi=_QR_DPI, colorspace=pymupdf.csGRAY)
+    image = numpy.frombuffer(pixmap.samples, dtype=numpy.uint8).reshape(pixmap.height, pixmap.stride)
+    for code in zxingcpp.read_barcodes(image[:, :pixmap.width], formats=zxingcpp.BarcodeFormat.QRCode):
+        if _QR.fullmatch(code.text.strip()):
+            return code.text.strip()
+    return None
 
 
 def placeholder(value):
@@ -169,15 +192,15 @@ def analyze(data: bytes, on_page=None):
             raise InvalidPDF("Encrypted PDF")
         if not pdf.is_pdf or not pdf.page_count:
             raise InvalidPDF("Expected a nonempty PDF")
-        if pdf.page_count > 200:
-            raise InvalidPDF("PDF exceeds 200 pages")
         for index in range(pdf.page_count):
             issues = []
             rotation = None
             method = "embedded"
+            qr = None
             try:
                 page = pdf[index]
                 rotation = page.rotation
+                qr = _qr(page)
                 text = page.get_text().strip()
                 if not text:
                     method = "none"
@@ -210,7 +233,7 @@ def analyze(data: bytes, on_page=None):
                 text = ""
                 issues.append("unreadable")
             pages.append({"text": text, "issues": issues, "rotation": rotation,
-                          "method": method if text else "none"})
+                          "method": method if text else "none", "qr": qr})
             if on_page:
                 on_page(index + 1, pdf.page_count)
     return pages
@@ -289,7 +312,57 @@ def _boundary(page):
                      [(int(n), product.strip(), item.strip()) for n, product, item in _ROW_ID.findall(text)])
 
 
-def propose(pages):
+def propose(pages, expected=None):
+    """Split a stack at QR stickers when any are present; otherwise join compatible pages."""
+    if any(page.get("qr") for page in pages):
+        return _propose_qr(pages, expected)
+    return _propose_heuristic(pages)
+
+
+def _flag(pages, group, note):
+    _ambiguous(pages[group[0] - 1])
+    pages[group[0] - 1].setdefault("boundary_note", note)
+
+
+def _propose_qr(pages, expected):
+    """Each QR page starts a document. Those boundaries are confirmed, not proposed,
+    unless the stickers themselves disagree with the expected count or numbering."""
+    for page in pages:
+        # The sticker decides grouping; text heuristics no longer mark boundaries.
+        if "ambiguous_boundary" in page["issues"]:
+            page["issues"].remove("ambiguous_boundary")
+        page.pop("boundary_note", None)
+    groups = []
+    for number, page in enumerate(pages, 1):
+        if page.get("qr") or not groups:
+            groups.append([number])
+        else:
+            groups[-1].append(number)
+    stickered = groups if pages[0].get("qr") else groups[1:]
+    if not pages[0].get("qr"):
+        _flag(pages, groups[0], "No QR sticker on the first page of the stack.")
+    numbers = [_QR.fullmatch(pages[g[0] - 1]["qr"])[1] for g in stickered]
+    if all(numbers):
+        numbers = [int(n) for n in numbers]
+        for index in range(1, len(numbers)):
+            previous, current = numbers[index - 1], numbers[index]
+            if current == previous + 1:
+                continue
+            if current > previous + 1:
+                _flag(pages, stickered[index - 1],
+                      f"QR stickers jump from {previous} to {current}: a sticker may be missing or unreadable.")
+            else:
+                note = f"QR sticker {current} follows {previous}: duplicate or out-of-order sticker."
+                _flag(pages, stickered[index - 1], note)
+                _flag(pages, stickered[index], note)
+    if expected and len(groups) != expected:
+        note = f"Expected {expected} documents but found {len(groups)} QR-marked segments."
+        for item in groups:
+            _flag(pages, item, note)
+    return groups
+
+
+def _propose_heuristic(pages):
     """Join compatible adjacent pages, retaining uncertain boundaries for review."""
     groups = []
     parent = None

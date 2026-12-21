@@ -165,7 +165,9 @@ class IntakeRecovery(TransactionTestCase):
     def test_expired_success_fenced_and_attempts_bounded(self):
         self.upload(self.data)
         start = timezone.now()
-        with patch("documents.processing.timezone.now", side_effect=[start, start + timedelta(minutes=11)]):
+        # No progress reports, so nothing renews the lease during the stalled run.
+        with (patch("documents.processing._report"),
+              patch("documents.processing.timezone.now", side_effect=[start, start + timedelta(minutes=11)])):
             self.assertTrue(process_one())
         source = Source.objects.get()
         self.assertFalse(source.documents.exists())

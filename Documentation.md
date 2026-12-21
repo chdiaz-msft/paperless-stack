@@ -45,6 +45,26 @@ Optional Windows English OCR verifies the synthetic continuation against a rende
 `manage.py suggest_synthetic <document-uuid>` uses the configured model only for hash-allowlisted synthetic Supplier A/B source text, never reviewer edits.
 It creates a comparison proposal, not an approval.
 
+### Scanned stacks and QR stickers
+
+Upload a whole scanned stack as one PDF. Put a QR sticker (or stamp) on the **first page of each document**; the worker starts a new document at every page carrying one and keeps that page in the document.
+Print numbered stickers from **Print numbered QR stickers** on the Batches page (`/intake/stickers.pdf?start=1&count=30`, Avery 5160 layout, up to 3000 per file). Payloads are `DLAB-DOC:<n>`; a bare `DLAB-DOC` also works but skips the numbering check. Other QR codes on a page are ignored.
+
+QR boundaries are auto-confirmed and extracted without a grouping review, unless the stickers disagree with themselves:
+
+| Condition | Result |
+|---|---|
+| First page of the stack has no sticker | Those leading pages become one document flagged *Ambiguous boundary* |
+| Numbered stickers skip (`2` then `4`) | The segment before the gap is flagged: it may hold two documents |
+| Numbered stickers repeat or go backwards | Both segments are flagged |
+| **Expected documents** (optional, one PDF per upload) differs from the segment count | Every segment is flagged |
+
+Flagged segments show the reason and wait for **Confirm or correct page grouping** in Review, as before. A PDF without any DLAB sticker keeps the content-based splitting.
+Stacks have no page limit; the per-PDF upload cap is `LAB_MAX_UPLOAD_MIB` in `.local\lab.env` (default 512, at most 1000 because originals are stored in PostgreSQL). The worker renews its lease with every progress report, so long stacks are not reclaimed mid-run.
+With stickers marking boundaries, the scanner's blank-page removal can stay on (blank duplex backs otherwise become pages flagged `blank`).
+
+Build a synthetic stack and its answer key with `& $py manage.py build_stack .local\stack.pdf --documents 100`. Add `--scan` for image-only pages (offline OCR), `--unstickered 3 17` to drop stickers, `--plain` for unnumbered stickers, and `--seed` to vary the order. Measured on this machine: 300 documents / 383 digital pages analyzed in 7 s; 100 documents / 129 scanned pages in 11 s with Windows OCR; both split exactly.
+
 ### Optional repository and recovery
 
 `setup_repository.py` requires locally cached Redis 8 and the Paperless digest in `app\compose.repository.yaml`.

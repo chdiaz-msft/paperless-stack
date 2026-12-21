@@ -1,5 +1,8 @@
 Django==5.2.20
 psycopg[binary]==3.3.10
 PyMuPDF==1.28.2
+numpy==2.4.6
+segno==1.6.6
+zxing-cpp==3.2.2
 requests==2.34.2
 python-dotenv==1.2.4

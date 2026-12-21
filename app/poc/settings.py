@@ -44,6 +44,9 @@ mimetypes.add_type("text/javascript", ".mjs")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
 LAB_RECEIVER_NAMES = [name.strip() for name in config.get("LAB_RECEIVER_NAMES", "Pacoa").split(";") if name.strip()]
+# Per-PDF upload cap. Stacks have no page limit; originals are stored in
+# PostgreSQL bytea, which tops out at 1 GiB per value.
+LAB_MAX_UPLOAD_MIB = min(int(config.get("LAB_MAX_UPLOAD_MIB", 512)), 1000)
 LAB_REPOSITORY_URL = ""
 LAB_REPOSITORY_TOKEN = ""
 LAB_MAPPING = {}
