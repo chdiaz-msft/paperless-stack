@@ -56,6 +56,14 @@ class Workflow(TestCase):
         response = self.client.get(reverse("original", args=[self.source.pk]))
         self.assertEqual(b"".join(response.streaming_content), self.data)
 
+    def test_static_urls_change_when_their_content_changes(self):
+        import hashlib
+        script = (settings.BASE_DIR / "documents" / "static" / "review.js").read_bytes()
+        fingerprint = hashlib.sha256(script).hexdigest()[:12]
+        page = self.client.get(reverse("review", args=[self.order.pk]))
+        self.assertContains(page, f'src="/static/review.js?v={fingerprint}"')
+        self.assertContains(page, 'href="/static/base.css?v=')
+
     def test_review_regions_locate_values_on_source_pages(self):
         review = self.client.get(reverse("review", args=[self.order.pk]), HTTP_ACCEPT="application/json").json()
         regions = self.client.get(review["regions_url"]).json()
