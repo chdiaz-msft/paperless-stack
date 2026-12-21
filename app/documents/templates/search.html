@@ -16,7 +16,7 @@
       </div>
     {% endfor %}
     <div class="actions">
-      <button type="submit">Search</button>
+      <button type="submit" class="btn-primary">Search</button>
       <a href="{% url 'search' %}">Clear</a>
     </div>
   </form>
@@ -35,7 +35,7 @@
           <thead>
             <tr>
               <th>Document / PDF</th><th>PO references</th><th>Vendor</th>
-              <th>Date</th><th>Amount</th><th>Status / review</th>
+              <th>Date</th><th class="num">Amount</th><th>Status / review</th>
             </tr>
           </thead>
           <tbody>
@@ -63,23 +63,27 @@
                   {% for link in doc.links.all %}
                     {% if link.matched %}<span class="match">Match</span>{% endif %}
                     <a href="{% url 'search' %}?po={{ link.key|urlencode }}&amp;mode=exact">{{ link.key }}</a>
-                    {% if doc.state != "Indexed" or not link.reviewed %}<strong>Provisional</strong>{% endif %}<br>
+                    {% if doc.state != "Indexed" or not link.reviewed %}<strong class="marker-provisional">Provisional</strong>{% endif %}<br>
                   {% empty %}No reference{% endfor %}
                   <small><a href="{{ workspace }}?field=PO_NUMBER">Check PO field</a></small>
                 </td>
                 <td>{{ doc.vendor|default:"—" }}</td>
                 <td>{{ doc.doc_date|date:"Y-m-d"|default:"—" }}</td>
-                <td>{% if doc.headers.TOTAL_AMOUNT != None %}{{ doc.headers.TOTAL_AMOUNT }}{% else %}{{ doc.total_amount|default_if_none:"—" }}{% endif %}</td>
-                <td>
-                  {{ doc.state }}
-                  {% if doc.has_proposal %}<strong>Proposal pending</strong>{% endif %}
+                <td class="num">{% if doc.headers.TOTAL_AMOUNT != None %}{{ doc.headers.TOTAL_AMOUNT }}{% else %}{{ doc.total_amount|default_if_none:"—" }}{% endif %}</td>
+                <td class="status">
+                  <span class="state-tag">{{ doc.state }}</span>
+                  {% if doc.has_proposal %}<strong class="marker-provisional">Proposal pending</strong>{% endif %}
                   <small>Source: {{ doc.source.state }} · Sync: {{ doc.sync_state }}</small>
+                  {% if doc.issues %}
+                  <div class="issues">
                   {% for issue in doc.issues %}
                     <div class="issue">
                       <a href="{{ workspace }}?issue={{ issue|urlencode:'' }}">{{ issue }}</a>
                       <a href="{% querystring issue=issue page=None %}" aria-label="Filter by issue: {{ issue }}">Filter</a>
                     </div>
                   {% endfor %}
+                  </div>
+                  {% endif %}
                 </td>
               </tr>
             {% endfor %}

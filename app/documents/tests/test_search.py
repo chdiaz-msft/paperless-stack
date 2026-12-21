@@ -169,7 +169,7 @@ class SearchTests(TestCase):
                          "vendor": doc.vendor, "total_amount": "0.00000000"}.items():
             self.assertEqual(item[key], "'" + raw)
         self.assertTrue(all(not value or value.startswith("'") for value in item.values()))
-        self.assertContains(self.client.get(reverse("search")), "<td>0</td>")
+        self.assertContains(self.client.get(reverse("search")), "<td class=\"num\">0</td>")
         self.assertEqual(self.client.get(reverse("export"), {"format": "bad"}).status_code, 400)
 
     def test_combined_filters_and_export_precision(self):

@@ -8,7 +8,7 @@
   <h2>Upload synthetic PDFs</h2>
   <p>Local evaluation only. Up to 25 files, 25 MiB and 200 pages per PDF.</p>
   <input type="file" name="pdf" accept="application/pdf" multiple required aria-label="Choose PDFs">
-  <button>Queue files</button>
+  <button class="btn-primary">Queue files</button>
 </form>
 {% endif %}
 <p id="intake-live" data-status-url="{% url 'intake_status' %}">Progress updates automatically while files are processed. <a href="{% url 'intake' %}">Refresh batches</a></p>

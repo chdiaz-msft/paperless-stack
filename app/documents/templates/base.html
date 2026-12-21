@@ -10,10 +10,14 @@
 <body>
   <nav aria-label="Main">
     <a href="/" class="brand">Document lab</a>
+    <span class="scope">Synthetic · local evaluation</span>
     {% if user.is_authenticated %}
-      <a href="/">Library</a>
-      <a href="/?state=Needs+review">Review queue</a>
-      <a href="{% url 'intake' %}">Batches</a>
+      {% url 'intake' as intake_url %}
+      {% with queue=request.GET.state %}
+      <a href="/"{% if request.path == "/" and queue != "Needs review" %} aria-current="page"{% endif %}>Library</a>
+      <a href="/?state=Needs+review"{% if request.path == "/" and queue == "Needs review" %} aria-current="page"{% endif %}>Review queue</a>
+      <a href="{{ intake_url }}"{% if request.path == intake_url %} aria-current="page"{% endif %}>Batches</a>
+      {% endwith %}
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}
         {{ user.username }} <button>Sign out</button>
       </form>

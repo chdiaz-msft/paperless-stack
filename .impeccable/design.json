@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-20T01:52:08+00:00",
+  "generatedAt": "2026-12-21T03:56:42+00:00",
   "title": "Design System: Document lab",
   "extensions": {
     "colorMeta": {
@@ -151,6 +151,21 @@
           "#37f5e4",
           "#6df8eb",
           "#a7fbf3",
+          "#ebf9f8"
+        ]
+      },
+      "ledger-teal-deep": {
+        "role": "neutral",
+        "displayName": "Ledger Teal Deep",
+        "canonical": "#04544d",
+        "tonalRamp": [
+          "#113b37",
+          "#067f74",
+          "#09b4a5",
+          "#0bead6",
+          "#37f5e5",
+          "#6df8ec",
+          "#a7fbf4",
           "#ebf9f8"
         ]
       },
@@ -522,7 +537,8 @@
       "Do show \"needs a person\" states in Issue Cream (#fff9e6) / Issue Edge (#e7c47b) / Issue Ink (#774612).",
       "Do separate surfaces with 1px Hairline (#d4dfe8) borders and tonal steps (Desk → Tray → Paper).",
       "Do keep the 3px Focus Blue (#2084ca) outline with a 2px offset on every focusable element.",
-      "Do write state, provenance and limits in plain words beside the value."
+      "Do write state, provenance and limits in plain words beside the value.",
+      "Do set `font-variant-numeric: tabular-nums` on tables and inputs, and right-align amount columns."
     ],
     "donts": [
       "Don't drift into dense ERP grayness: no cramped grids, sub-0.85rem labels, or tables without the 0.5rem cell padding and sticky headers.",

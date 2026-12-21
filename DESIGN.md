@@ -12,6 +12,7 @@ colors:
   harbor-navy: "#102c43"
   viewer-slate: "#364c61"
   ledger-teal: "#05685f"
+  ledger-teal-deep: "#04544d"
   teal-wash: "#e8f7f6"
   teal-tag: "#d8f3eb"
   link-blue: "#096080"
@@ -87,6 +88,9 @@ components:
     textColor: "{colors.paper}"
     rounded: "{rounded.control}"
     padding: "0.45rem 0.6rem"
+  button-primary-hover:
+    backgroundColor: "{colors.ledger-teal-deep}"
+    textColor: "{colors.paper}"
   input:
     backgroundColor: "{colors.paper}"
     textColor: "{colors.ink}"
@@ -152,30 +156,31 @@ Confirmed rejections: **dense ERP grayness** (cramped grids, tiny type, no hiera
 A cool, near-monochrome ink-and-paper palette with a single teal for action and confirmation, plus quiet amber and red reserved for review states.
 
 ### Primary
-- **Ledger Teal** (#05685f): The action and confirmation color. Fills the one primary button per view (Approve review), colors links on the review screen, and tints the state tag. Never used decoratively.
+- **Ledger Teal** (#05685f): The action and confirmation color. Fills the one primary button per view (Sign in, Search, Queue files, Approve review), colors links on the review screen, and tints the state tag. Never used decoratively.
+- **Ledger Teal Deep** (#04544d): Hover fill for the primary button only.
 - **Teal Wash** (#e8f7f6): Hover background for outlined buttons and the highlight for the line-item row being edited (`tr:focus-within`).
 - **Teal Tag** (#d8f3eb): Background of the pill that shows the document's state.
 
 ### Secondary
-- **Harbor Navy** (#102c43): The top navigation bar only. Anchors the page and is the darkest field in the interface.
+- **Harbor Navy** (#102c43): The top navigation bar only. Anchors the page and is the darkest field in the interface. Controls on it use white at reduced opacity (75% text, 35–45% borders, 10% hover fill) rather than new hues.
 - **Viewer Slate** (#364c61): The backing behind rendered PDF pages, so white paper reads as an object on the desk.
 - **Link Blue** (#096080): Default link color outside the review screen.
-- **Focus Blue** (#2084ca): The 3px focus outline; at 33% alpha (`#2084ca55`), the selection color for the OCR text layer.
+- **Focus Blue** (#2084ca): The 3px focus outline (white on the navy bar); at 20% alpha (`#2084ca33`) the page's text selection, and at 33% (`#2084ca55`) the selection color for the OCR text layer.
 
 ### Tertiary (review states)
 - **Match Mint** (#d3efe4) with **Match Ink** (#114f3b): The "Match" chip marking which PO reference satisfied an exact search.
 - **Issue Cream** (#fff9e6), **Issue Edge** (#e7c47b), **Issue Ink** (#774612): The "Needs attention" panel. Calm, legible, clearly different from failure.
-- **Provisional Amber** (#8c4700): Bold small text for "Provisional" and "Proposal pending" in search results.
-- **Error Blush** (#fff2ef), **Error Edge** (#cc5b47), **Error Ink** (#882317): Save conflicts, validation errors, failed repository sync. Plain error text elsewhere uses #9e281e.
+- **Provisional Amber** (#8c4700): Bold small text (`.marker-provisional`) for "Provisional" and "Proposal pending" in search results.
+- **Error Blush** (#fff2ef), **Error Edge** (#cc5b47), **Error Ink** (#882317): Save conflicts, validation errors, failed repository sync. Plain error text elsewhere uses Error Ink.
 
 ### Neutral
-- **Ink** (#18334b): All body text and control text on the review screen (the app shell uses the near-identical #183046).
-- **Ink Muted** (#456176): Metadata, `small` text, secondary lines (search labels use #42576b).
+- **Ink** (#18334b): All body and control text.
+- **Ink Muted** (#456176): Metadata, `small` text, secondary lines, search filter labels.
 - **Desk** (#f4f7fa): Page background.
 - **Paper** (#ffffff): Panels, controls, the rendered PDF page.
-- **Tray** (#eef4f8): The source-PDF column, table headers, the search filter panel, `pre` blocks, page-group thumbnail labels. Search uses the near-identical #eff4f8.
+- **Tray** (#eef4f8): The source-PDF column, table headers, the search filter panel, `pre` blocks, page-group thumbnail labels.
 - **Hairline** (#d4dfe8): Panel borders and table rules.
-- **Control Edge** (#95aabc): Borders of inputs, selects and buttons on the review screen (the app shell uses lighter #adbdca).
+- **Control Edge** (#95aabc): Borders of inputs, selects and buttons.
 
 ### Named Rules
 **The Amber Is Not Red Rule.** "Needs a person" is amber on cream; red appears only when something actually failed (a save conflict, a validation error, a sync failure). If a screen with no failures shows red, it is wrong.
@@ -216,30 +221,32 @@ Fully flat. There are no `box-shadow` values anywhere in the system. Depth comes
 
 ## Shapes
 
-Gently rounded, consistent corners: controls and the PDF viewer at 0.4rem (the shell's controls use 0.36rem), the search filter panel at 0.6rem, content panels and `details` blocks at 0.8rem (shell panels 0.7rem), and the state tag as a full pill (2rem). Borders are always 1px solid; the only thicker stroke is the 3px Focus Blue outline with a 2px offset.
+Gently rounded, consistent corners: controls, the PDF viewer and the library issue block at 0.4rem, the search filter panel at 0.6rem, content panels and `details` blocks at 0.8rem, and the state tag and nav scope label as full pills (2rem). Borders are always 1px solid; the only thicker stroke is the 3px Focus Blue outline with a 2px offset.
 
 ## Components
 
 ### Buttons
 Quiet, outlined tools; one confident teal commit.
 - **Default:** Paper background, Ink text, 1px Control Edge border, 0.4rem radius, 0.45rem × 0.6rem padding, 0.9rem semibold. Hover (enabled only): Teal Wash fill with teal border and text. Disabled: 50% opacity, default cursor.
-- **Primary** (`.rv-primary`): Ledger Teal fill and border, Paper text. One per view: "Approve review".
+- **Primary** (`.btn-primary`; `.rv-primary` on the review screen): Ledger Teal fill and border, Paper text; hover deepens to Ledger Teal Deep. One per view: "Sign in", "Search", "Queue files", "Approve review".
 - **Compact** (in-heading, row tools, PDF toolbar): the same style with 0.2–0.4rem padding; PDF toolbar buttons have a minimum width of 2.15rem.
-- **Drift:** the shell stylesheet still fills every button teal (#07685f) with a 90% brightness hover. Per the One Teal Rule this should converge on the review screen's outlined default.
+- **On the navy bar** ("Sign out"): transparent with white text and a translucent white border; hover adds a 10% white fill. Never teal.
 
 ### Inputs and Selects
 Block-level, full-width form controls on Paper with a 1px Control Edge border, 0.4rem radius and 0.45rem × 0.6rem padding, under a 0.85rem semibold label with a 0.25rem gap. Line-item inputs keep a 9rem minimum width so values stay readable. Focus: 3px Focus Blue outline, 2px offset. Errors appear in the Error Banner and the issue list, not by recoloring borders.
 
 ### Navigation
-A Harbor Navy bar with white links (underlined on hover), the brand at 1.2rem bold, and the user plus "Sign out" pushed to the right. Primary areas: Library, Review queue, Batches.
+A Harbor Navy bar with white links (2px underline on hover), the brand at 1.2rem bold followed by the scope label, and the user plus "Sign out" pushed to the right. Primary areas: Library, Review queue, Batches. The current area carries `aria-current="page"` and shows bold with a 2px underline offset below the text.
+- **Scope label:** "Synthetic · local evaluation" in a small pill (0.8rem, white at 75%, translucent white border), shown on every page including sign-in, so the lab never reads as production.
 
 ### Panels and Disclosures
 Paper sections and `details` blocks with a 1px Hairline border, 0.8rem radius and 1rem padding (0.75rem below 54rem). Secondary material (page groups, superseded documents, review history, before/after audit records) lives in nested `details`, so the main form stays short.
 
 ### State Tag and Inline Markers
-- **State tag:** Teal Tag pill with Ledger Teal text, showing the review state ("Needs review", "Indexed").
+- **State tag** (`.state-tag`, `.rv-tag` on review): Teal Tag pill with Ledger Teal semibold text, showing the review state ("Needs review", "Indexed") in the library's status column and the review header.
 - **Match chip:** Match Mint background with Match Ink text, small padding, square corners.
-- **Provisional / Proposal pending:** Provisional Amber, bold, 0.82rem.
+- **Provisional / Proposal pending** (`.marker-provisional`): Provisional Amber, bold, 0.82rem.
+- **Library issue block:** a document's issues grouped in one Issue Cream box with a full 1px Issue Edge border and 0.4rem radius; each issue links to the field, with a right-aligned "Filter" link that never wraps.
 
 ### Issues Panel and Error Banner
 - **Needs attention:** Issue Cream fill, Issue Edge border, Issue Ink text, containing a list of left-aligned buttons that jump to the field or row at fault.
@@ -249,7 +256,7 @@ Paper sections and `details` blocks with a 1px Hairline border, 0.8rem radius an
 The heart of the Evidence Desk. A sticky Tray column holds a compact toolbar (previous/next, page number, zoom out/fit/in, rotate, Open PDF ↗, Group PDF ↗). Below it the Viewer Slate well shows the page rendered on white with a transparent, selectable OCR text layer, then a live status line and a collapsible "Selectable OCR · verify against original" block. Page-group thumbnails (7.6rem wide, with tray-colored label buttons) let the reviewer jump to any original page.
 
 ### Line-Item Grid
-A ruled table on Paper: Tray header row (sticky, no wrap), sticky row-number column, 0.5rem cells with Hairline rules, and editable inputs in every cell. The row in focus is washed in Teal Wash. Each row carries its primary-page evidence button (`p. N`) so the reviewer can return to the source.
+A ruled table on Paper: Tray header row (sticky, no wrap), sticky row-number column, 0.5rem cells with Hairline rules, and editable inputs in every cell. The row in focus is washed in Teal Wash. Each row carries its primary-page evidence button (`p. N`) so the reviewer can return to the source. Tables and inputs use tabular figures; the library's Amount column is right-aligned and never wraps, and values keep their extracted precision (no reformatting to a fixed number of decimals).
 
 ## Do's and Don'ts
 
@@ -261,6 +268,7 @@ A ruled table on Paper: Tray header row (sticky, no wrap), sticky row-number col
 - **Do** separate surfaces with 1px Hairline (#d4dfe8) borders and tonal steps (Desk → Tray → Paper).
 - **Do** keep the 3px Focus Blue (#2084ca) outline with a 2px offset on every focusable element.
 - **Do** write state, provenance and limits in plain words beside the value.
+- **Do** set `font-variant-numeric: tabular-nums` on tables and inputs, and right-align amount columns.
 
 ### Don't:
 - **Don't** drift into dense ERP grayness: no cramped grids, sub-0.85rem labels, or tables without the 0.5rem cell padding and sticky headers.
