@@ -196,7 +196,7 @@ def main():
         "coverage": coverage(records),
         "stats": stats(records),
     }
-    (CORPUS / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    (CORPUS / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8", newline="\n")
     st = manifest["stats"]
     print(f"\n{st['sources']} sources, {st['pages']} pages, {st['documents']} documents, {st['rows']} rows, "
           f"{st['bytes'] / 1048576:.1f} MiB in {time.time() - started:.0f}s")
