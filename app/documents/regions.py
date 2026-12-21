@@ -6,9 +6,10 @@ from the stored PDF, never written back, and only returned when unambiguous.
 Text-layer pages: the value on its labelled line, in its table column, or the
 page's single exact match.
 
-Scanned pages: Windows' installed English OCR is run once per page at each
-quarter turn, keeping the reading that best agrees with the page's stored text
-(so sideways scans are read upright). Printed forms differ from stored values
+Scanned pages: Windows' installed English OCR reads the page once, at the
+quarter turn intake found upright (orientation.py). Sources analysed before
+intake recorded orientation are read at each quarter turn instead, keeping the
+reading that best agrees with the page's stored text. Printed forms differ from stored values
 (13MAR26, 12,180.48, BOSTIK INC), so dates, amounts and text are compared in
 normalised form. Line-item values must sit on the same printed row as the row's
 product number. A value printed up to three times is outlined everywhere.
@@ -24,7 +25,7 @@ from decimal import Decimal, InvalidOperation
 
 import pymupdf
 
-from . import extraction
+from . import extraction, orientation
 
 _COLUMNS = {
     "LINE_NUMBER": 0, "INTERNAL_PRODUCT_NUMBER": 1, "VENDOR_ITEM_NUMBER": 2,
@@ -157,26 +158,11 @@ def _tokens(text):
 
 def _recognize(page, angle):
     """OCR words at a quarter turn: (text, OCR line, upright box, unrotated page rect)."""
-    from winrt.windows.globalization import Language
-    from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
-    from winrt.windows.media.ocr import OcrEngine
-    from winrt.windows.storage.streams import Buffer
-
-    engine = OcrEngine.try_create_from_language(Language("en-US"))
-    if not engine:
-        return []
     # Fax-resolution scans lose too much below roughly their native resolution.
-    longest = max(page.rect.width, page.rect.height)
-    scale = min(3, (OcrEngine.max_image_dimension - 1) / longest)
-    matrix = pymupdf.Matrix(scale, scale).prerotate(angle)
-    pixels = page.get_pixmap(matrix=matrix, colorspace=pymupdf.csGRAY)
-    buffer = Buffer(pixels.width * pixels.height)
-    buffer.length = buffer.capacity
-    memoryview(buffer)[:] = pixels.samples_mv
-    with SoftwareBitmap.create_copy_from_buffer(
-        buffer, BitmapPixelFormat.GRAY8, pixels.width, pixels.height
-    ) as bitmap:
-        result = engine.recognize_async(bitmap).get()
+    found = orientation.recognize(page, angle, 3)
+    if not found:
+        return []
+    result, pixels, matrix = found
     back = ~matrix * page.derotation_matrix
     words = []
     for number, line in enumerate(result.lines):
@@ -188,8 +174,14 @@ def _recognize(page, angle):
     return words
 
 
-def _read(page, hint):
-    """The best quarter turn's words and its clockwise display angle."""
+def _read(page, hint, angle=None):
+    """The upright quarter turn's clockwise display angle and its words.
+
+    angle is the turn intake recorded; without one, the turn whose reading best
+    agrees with hint wins.
+    """
+    if angle is not None:
+        return angle, _recognize(page, angle)
     expected = _tokens(hint)
     best = (-1, 0, [])
     for angle in (0, 90, 270, 180):
@@ -202,13 +194,13 @@ def _read(page, hint):
     return best[1], best[2]
 
 
-def _ocr(page, key, hint):
+def _ocr(page, key, hint, angle=None):
     with _lock:
         if key in _cache:
             _cache.move_to_end(key)
             return _cache[key]
     try:
-        found = _read(page, hint)
+        found = _read(page, hint, angle)
     except (ImportError, OSError, *extraction._PDF_ERRORS):
         found = (0, [])
     with _lock:
@@ -331,7 +323,8 @@ def locate(data, analysis, current, source_key=""):
                 if method == "embedded" and info.get("text"):
                     loaded[number] = ("text", page, _lines(page))
                 elif "image_only" in info.get("issues", []):
-                    angle, words = _ocr(page, (source_key, number), info.get("text", ""))
+                    recorded = (info.get("orientation") or {}).get("angle")
+                    angle, words = _ocr(page, (source_key, number), info.get("text", ""), recorded)
                     if angle:
                         regions["orientation"][str(number)] = angle
                     loaded[number] = ("ocr", page, words) if words else None

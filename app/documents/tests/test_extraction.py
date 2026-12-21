@@ -65,7 +65,7 @@ class ExtractionTests(TestCase):
         self.assertEqual(invoice["rows"][1]["INVOICED_QUANTITY"], "3")
         self.assertIsNone(invoice["rows"][1]["ORDERED_QUANTITY"])
 
-    @patch("documents.extraction._offline_ocr", return_value="")
+    @patch("documents.extraction._read_scan", return_value=(None, ""))
     def test_alternate_layout_without_ocr_does_not_guess_scanned_rows(self, _ocr):
         pages = fixture("supplier-b.pdf")
         self.assertEqual(propose(pages), [[1], [2], [3], [4]])
@@ -83,6 +83,8 @@ class ExtractionTests(TestCase):
         if not pages[2]["text"] and "ocr_failed" not in pages[2]["issues"]:
             self.skipTest("Optional English Windows OCR not installed")
         self.assertEqual(propose(pages), [[1], [2, 3], [4]])
+        # Printed portrait, scanned a quarter turn clockwise: shown a quarter turn back.
+        self.assertEqual(pages[2]["orientation"], {"angle": 270, "method": "ocr", "certain": True})
         invoice = extract(pages, [2, 3])
         self.assertIn("ocr_continuation_review", invoice["issues"])
         self.assertIn("image_only", invoice["issues"])
@@ -98,7 +100,8 @@ class ExtractionTests(TestCase):
 
     def test_misread_item_number_fails_raster_verification(self):
         text = "Invoice\n" + "\n".join(f"Synthetic item {i}" for i in range(17, 32))
-        with patch("documents.extraction._offline_ocr", return_value=text):
+        upright = {"angle": 270, "method": "ocr", "certain": True}
+        with patch("documents.extraction._read_scan", return_value=(upright, text)):
             pages = fixture("supplier-b.pdf")
         self.assertIn("ocr_unverified", pages[2]["issues"])
         self.assertEqual(propose(pages), [[1], [2], [3], [4]])

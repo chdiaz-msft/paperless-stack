@@ -70,8 +70,20 @@ class Workflow(TestCase):
         self.assertEqual(regions["headers"]["PO_NUMBER"]["000123-A"]["page"], 1)
         self.assertEqual(set(regions["rows"]), {row["id"] for row in review["rows"]})
         self.assertEqual(regions["orientation"], {})
+        self.assertEqual(review["orientation"], {})
         self.client.force_login(User.objects.create_user("stranger"))
         self.assertEqual(self.client.get(review["regions_url"]).status_code, 404)
+
+    def test_review_opens_a_sideways_scan_upright(self):
+        self.upload((FIXTURES / "supplier-b.pdf").read_bytes())
+        self.assertTrue(process_one())
+        source = Source.objects.exclude(pk=self.source.pk).get()
+        if source.analysis[2]["method"] != "offline_ocr":
+            self.skipTest("Optional English Windows OCR not installed")
+        invoice = source.documents.get(pages=[2, 3])
+        review = self.client.get(reverse("review", args=[invoice.pk]), HTTP_ACCEPT="application/json").json()
+        # Recorded at intake, so the viewer turns the page before any OCR at review time.
+        self.assertEqual(review["orientation"], {"3": 270})
 
     def test_review_rerun_stale_edits_and_link_replacement(self):
         doc = self.order

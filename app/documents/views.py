@@ -136,6 +136,8 @@ def payload(doc, user):
                      "rows": [line.cells for line in d.lines.all()]} for d in retired],
         "page_issues": {str(n): page.get("issues", []) for n, page in enumerate(doc.source.analysis, 1)},
         "regions_url": reverse("regions", args=[doc.pk]),
+        "orientation": {str(n): page["orientation"]["angle"] for n, page in enumerate(doc.source.analysis, 1)
+                        if (page.get("orientation") or {}).get("angle")},
         "ocr": {str(n): page["text"] for n, page in enumerate(doc.source.analysis, 1)
                 if page.get("method") == "offline_ocr"},
         "numeric": sorted(NUMERIC),

@@ -131,10 +131,15 @@ class ScannedPageTests(TestCase):
             expected = {value: pymupdf.Rect(source[0].search_for(value)[0]) * to_scan
                         for value in ("000123-A", "2026-01-15", "8.48625", "1.2345")}
             scanned = scan.tobytes()
-        analysis = [{"text": pages[0]["text"], "issues": ["image_only"], "method": "offline_ocr"}]
+        legacy = [{"text": pages[0]["text"], "issues": ["image_only"], "method": "offline_ocr"}]
         current = snapshot(pages, [1])
         current["rows"] = current["rows"][:1]
-        regions = locate(scanned, analysis, current, "sideways-test")
+        # Intake's recorded turn is used as is: no stored text is needed to choose it.
+        recorded = [{"text": "", "issues": ["image_only"], "method": "offline_ocr",
+                     "orientation": {"angle": 270, "method": "ocr", "certain": True}}]
+        self.assertEqual(locate(scanned, recorded, current, "recorded-test"),
+                         locate(scanned, legacy, current, "legacy-test"))
+        regions = locate(scanned, legacy, current, "sideways-test")
         self.assertEqual(regions["orientation"], {"1": 270})
         found = {value: region["rects"] for found in regions["headers"].values()
                  for value, region in found.items()}

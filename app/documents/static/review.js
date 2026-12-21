@@ -27,9 +27,11 @@ const status = $("#pdf-status");
 const pageInput = $("#pdf-page");
 let pdfjs, pdf, rendering;
 let current = data.pages[0], zoom = 1, angle = 0, renderId = 0;
-// Where values are printed, and the quarter turn that shows each scanned page upright.
-// Fetched after load: a scan's first view runs OCR.
+// Where values are printed. Fetched after load: a scan's first view runs OCR.
 let regions = { headers: {}, rows: {}, orientation: {} };
+// The clockwise quarter turn that shows a page upright: recorded at intake, or
+// found by regions for sources analysed before intake recorded it.
+const upright = number => data.orientation[number] ?? regions.orientation[number] ?? 0;
 let shown = null;   // The rendered page: its number, pdf.js page, viewport and highlight layer.
 let marked = null;  // The highlighted value: {page, rects, reveal}. Rects are unrotated top-left PDF points.
 
@@ -51,7 +53,7 @@ async function showPage(number = current) {
   try {
     const page = await pdf.getPage(number);
     if (id !== renderId) return;
-    const rotation = (page.rotate + (regions.orientation[number] ?? 0) + angle) % 360;
+    const rotation = (page.rotate + upright(number) + angle) % 360;
     const unit = page.getViewport({ scale: 1, rotation });
     const scale = zoom * (scroll.clientWidth - 20) / unit.width;
     const viewport = page.getViewport({ scale, rotation });
@@ -483,6 +485,7 @@ const issueNames = {
   handwriting_unverified: "Verify handwritten information on the original",
   self_organization_not_vendor: "Enter the supplier, not the receiving organization",
   ocr_unverified: "Verify OCR text against the original",
+  orientation_uncertain: "Check which way up the scanned page reads",
   unknown_type: "Choose a document type and rerun extraction",
 };
 for (const issue of issues) {
@@ -655,11 +658,12 @@ async function loadRegions() {
   try {
     const response = await fetch(data.regions_url, { headers: { Accept: "application/json" } });
     if (!response.ok) return;
+    const before = upright(current);
     regions = await response.json();
+    if (upright(current) !== before) showPage();
   } catch {
     return;  // Highlights are an aid: without them fields still jump to their page.
   }
-  if (regions.orientation[current]) showPage();
   // Highlight the field already being reviewed.
   document.activeElement?.onfocus?.();
 }
