@@ -13,4 +13,5 @@ urlpatterns = [
     path("retry/<uuid:pk>/", views.retry, name="retry"),
     path("sources/<uuid:pk>/", views.original, name="original"),
     path("documents/<uuid:pk>/", views.review, name="review"),
+    path("documents/<uuid:pk>/regions/", views.review_regions, name="regions"),
 ]

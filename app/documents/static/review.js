@@ -27,9 +27,11 @@ const status = $("#pdf-status");
 const pageInput = $("#pdf-page");
 let pdfjs, pdf, rendering;
 let current = data.pages[0], zoom = 1, angle = 0, renderId = 0;
-const regions = data.regions ?? { headers: {}, rows: {} };
+// Where values are printed, and the quarter turn that shows each scanned page upright.
+// Fetched after load: a scan's first view runs OCR.
+let regions = { headers: {}, rows: {}, orientation: {} };
 let shown = null;   // The rendered page: its number, pdf.js page, viewport and highlight layer.
-let marked = null;  // The highlighted value: {page, rect, reveal}. Rects are unrotated top-left PDF points.
+let marked = null;  // The highlighted value: {page, rects, reveal}. Rects are unrotated top-left PDF points.
 
 async function showPage(number = current) {
   if (!Number.isInteger(number) || number < 1 || number > data.page_count) return;
@@ -49,7 +51,7 @@ async function showPage(number = current) {
   try {
     const page = await pdf.getPage(number);
     if (id !== renderId) return;
-    const rotation = (page.rotate + angle) % 360;
+    const rotation = (page.rotate + (regions.orientation[number] ?? 0) + angle) % 360;
     const unit = page.getViewport({ scale: 1, rotation });
     const scale = zoom * (scroll.clientWidth - 20) / unit.width;
     const viewport = page.getViewport({ scale, rotation });
@@ -103,17 +105,21 @@ function drawMark() {
   shown.marks.replaceChildren();
   if (marked?.page !== shown.number) return;
   const [left, , , top] = shown.page.view;
-  const [x0, y0, x1, y1] = marked.rect;
   const pad = 2;
-  const [a, b, c, d] = shown.viewport.convertToViewportRectangle(
-    [left + x0 - pad, top - y1 - pad, left + x1 + pad, top - y0 + pad]);
-  const box = element("div");
-  box.className = "rv-mark";
-  Object.assign(box.style, {
-    left: `${Math.min(a, c)}px`, top: `${Math.min(b, d)}px`,
-    width: `${Math.abs(c - a)}px`, height: `${Math.abs(d - b)}px`,
+  // A value printed more than once (e.g. subtotal and total) is outlined everywhere.
+  const boxes = marked.rects.map(([x0, y0, x1, y1]) => {
+    const [a, b, c, d] = shown.viewport.convertToViewportRectangle(
+      [left + x0 - pad, top - y1 - pad, left + x1 + pad, top - y0 + pad]);
+    const box = element("div");
+    box.className = "rv-mark";
+    Object.assign(box.style, {
+      left: `${Math.min(a, c)}px`, top: `${Math.min(b, d)}px`,
+      width: `${Math.abs(c - a)}px`, height: `${Math.abs(d - b)}px`,
+    });
+    return box;
   });
-  shown.marks.append(box);
+  shown.marks.append(...boxes);
+  const box = boxes[0];
   if (!marked.reveal) return;
   marked.reveal = false;
   // Scroll only the preview, never the review form.
@@ -123,8 +129,8 @@ function drawMark() {
 }
 
 // Highlight where a value was found on its source page, or clear the highlight.
-function mark(region, rect = region?.rect) {
-  marked = region && rect ? { page: region.page, rect, reveal: true } : null;
+function mark(region, rects = region?.rects) {
+  marked = region && rects?.length ? { page: region.page, rects, reveal: true } : null;
   if (marked && current !== marked.page) showPage(marked.page);
   else drawMark();
 }
@@ -167,8 +173,8 @@ function renderHeaders() {
     block.append(label);
     const source = data.evidence[key];
     if (source) block.append(evidence(source));
-    const located = regions.headers[key] ?? {};
     const locate = () => {
+      const located = regions.headers[key] ?? {};  // Looked up late: regions load after the page.
       // A PO list highlights the PO on the caret's line. Edited values keep no position.
       const caretLine = input.value.slice(0, input.selectionStart).split("\n").length - 1;
       const region = located[multiline ? input.value.split("\n")[caretLine]?.trim() : data.headers[key]];
@@ -258,7 +264,7 @@ function renderRows(focusIndex) {
         // Rows keep the position they were extracted at, while they stay on that page.
         const located = row.id ? regions.rows[row.id] : null;
         const region = located?.page === row.page ? located : null;
-        mark(region, region?.cells[key] ?? region?.rect);
+        mark(region, region?.cells[key] ?? region?.rects);
         if (!region) followEvidence(refs.find(n => pagesOf(row).includes(n)) ?? row.page);
       };
       input.oninput = () => { row[key] = input.value || null; };
@@ -644,3 +650,17 @@ async function loadPdf() {
   }
 }
 loadPdf();
+
+async function loadRegions() {
+  try {
+    const response = await fetch(data.regions_url, { headers: { Accept: "application/json" } });
+    if (!response.ok) return;
+    regions = await response.json();
+  } catch {
+    return;  // Highlights are an aid: without them fields still jump to their page.
+  }
+  if (regions.orientation[current]) showPage();
+  // Highlight the field already being reviewed.
+  document.activeElement?.onfocus?.();
+}
+loadRegions();

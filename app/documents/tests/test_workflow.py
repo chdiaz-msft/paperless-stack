@@ -56,11 +56,14 @@ class Workflow(TestCase):
         response = self.client.get(reverse("original", args=[self.source.pk]))
         self.assertEqual(b"".join(response.streaming_content), self.data)
 
-    def test_review_payload_locates_values_on_source_pages(self):
+    def test_review_regions_locate_values_on_source_pages(self):
         review = self.client.get(reverse("review", args=[self.order.pk]), HTTP_ACCEPT="application/json").json()
-        self.assertEqual(review["regions"]["headers"]["PO_NUMBER"]["000123-A"]["page"], 1)
-        self.assertEqual(set(review["regions"]["rows"]), {row["id"] for row in review["rows"]})
-        self.assertContains(self.client.get(reverse("review", args=[self.order.pk])), '"regions"')
+        regions = self.client.get(review["regions_url"]).json()
+        self.assertEqual(regions["headers"]["PO_NUMBER"]["000123-A"]["page"], 1)
+        self.assertEqual(set(regions["rows"]), {row["id"] for row in review["rows"]})
+        self.assertEqual(regions["orientation"], {})
+        self.client.force_login(User.objects.create_user("stranger"))
+        self.assertEqual(self.client.get(review["regions_url"]).status_code, 404)
 
     def test_review_rerun_stale_edits_and_link_replacement(self):
         doc = self.order
