@@ -1,0 +1,29 @@
+# Weekly change-history report (hotspots, change coupling, change-set size).
+# The static ratchet runs on every PR as part of `just check` (check.yml); history is never a gate.
+name: futures-report
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --only-dev
+      - run: bash tools/futures/run.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: futures-report
+          path: reports/futures/

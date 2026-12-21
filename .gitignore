@@ -32,3 +32,4 @@
 __pycache__/
 .audit-requirements.txt
 .import_linter_cache/
+reports/

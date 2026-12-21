@@ -35,9 +35,12 @@ dev = [
     "django-zeal>=2.0",
     "djlint>=1.36",
     "factory-boy>=3.3",
+    "grimp>=3.5",
     "hypothesis>=6.120",
     "import-linter>=2.1",
+    "lizard>=1.17",
     "mypy>=1.13",
+    "networkx>=3.2",
     "pip-audit>=2.7",
     "pre-commit>=4.0",
     "pytest>=8.3",
@@ -144,7 +147,8 @@ precision = 2
 [tool.deptry]
 known_first_party = ["documents", "poc", "recovery"]
 # Tests only use dev dependencies; scanning them would flag pytest as DEP004.
-extend_exclude = ["phase1", "deploy", "test_foundry\\.py", ".*/tests/.*"]
+# tools/ holds dev-only scripts (futures metrics) that import dev dependencies.
+extend_exclude = ["phase1", "deploy", "tools", "test_foundry\\.py", ".*/tests/.*"]
 
 [tool.deptry.package_module_name_map]
 pymupdf = "pymupdf"
