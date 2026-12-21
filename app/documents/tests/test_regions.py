@@ -73,6 +73,12 @@ class RegionTests(TestCase):
         region = locate(self.data, self.pages, current)["headers"]["VENDOR_NAME"]["Canonical Vendor"]
         self.assertEqual(self.text(4, region["rect"]), "Synthetic Supplier A")
 
+    def test_sources_analysed_before_methods_were_recorded(self):
+        current = snapshot(self.pages, [4])
+        legacy = [{key: value for key, value in page.items() if key != "method"} for page in self.pages]
+        self.assertEqual(locate(self.data, legacy, current), locate(self.data, self.pages, current))
+        self.assertIn("PO_NUMBER", locate(self.data, legacy, current)["headers"])
+
     def test_unreadable_sources_never_raise(self):
         current = snapshot(self.pages, [4])
         ocr = [dict(page, method="offline_ocr") for page in self.pages]

@@ -112,8 +112,10 @@ def _row(lines, row):
 def locate(data, analysis, current):
     """Regions for a review snapshot: {"headers": {key: {value: {page, rect}}}, "rows": {id: {...}}}."""
     regions = {"headers": {}, "rows": {}}
+    # Sources analysed before `method` was recorded only ever used the text layer.
     readable = {n for n in current["pages"]
-                if 0 < n <= len(analysis) and analysis[n - 1].get("method") == "embedded"}
+                if 0 < n <= len(analysis) and analysis[n - 1].get("text")
+                and analysis[n - 1].get("method", "embedded") == "embedded"}
     if not readable:
         return regions
     try:
