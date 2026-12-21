@@ -1,20 +1,83 @@
+/* Evidence Desk tokens. See DESIGN.md; values are normative there. */
+:root {
+  --ink: #18334b;
+  --ink-muted: #456176;
+  --desk: #f4f7fa;
+  --paper: #fff;
+  --tray: #eef4f8;
+  --hairline: #d4dfe8;
+  --control-edge: #95aabc;
+  --harbor-navy: #102c43;
+  --viewer-slate: #364c61;
+  --ledger-teal: #05685f;
+  --ledger-teal-deep: #04544d;
+  --teal-wash: #e8f7f6;
+  --teal-tag: #d8f3eb;
+  --link-blue: #096080;
+  --focus-blue: #2084ca;
+  --match-mint: #d3efe4;
+  --match-ink: #114f3b;
+  --issue-cream: #fff9e6;
+  --issue-edge: #e7c47b;
+  --issue-ink: #774612;
+  --provisional-amber: #8c4700;
+  --error-blush: #fff2ef;
+  --error-edge: #cc5b47;
+  --error-ink: #882317;
+  --r-control: .4rem;
+  --r-filter: .6rem;
+  --r-panel: .8rem;
+  --r-pill: 2rem;
+}
 * { box-sizing: border-box; }
-body { margin: 0; background: #f4f7fa; color: #183046; font: 15px/1.5 system-ui, sans-serif; }
-body > nav { display: flex; align-items: center; flex-wrap: wrap; gap: 1.25rem; background: #102c43; color: #fff; padding: .8rem 3vw; }
-body > nav a { color: white; text-decoration: none; }
+body { margin: 0; background: var(--desk); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+:focus-visible { outline: 3px solid var(--focus-blue); outline-offset: 2px; }
+::selection { background: #2084ca33; }
+
+body > nav { display: flex; align-items: center; flex-wrap: wrap; gap: 1.25rem; background: var(--harbor-navy); color: var(--paper); padding: .8rem 3vw; }
+body > nav a { color: var(--paper); text-decoration: none; text-underline-offset: .45em; text-decoration-thickness: 2px; }
 body > nav a:hover { text-decoration: underline; }
-.brand { font-weight: 700; font-size: 1.2rem; margin-right: 1rem; }
+body > nav a[aria-current="page"] { font-weight: 700; text-decoration: underline; }
+body > nav :focus-visible { outline-color: var(--paper); }
+.brand { font-weight: 700; font-size: 1.2rem; }
+.scope {
+  margin-right: 1rem;
+  padding: .1rem .6rem;
+  border: 1px solid #ffffff59;
+  border-radius: var(--r-pill);
+  color: #ffffffbf;
+  font-size: .8rem;
+  white-space: nowrap;
+}
 body > nav form { margin-left: auto; }
-body > nav button { margin-left: .7rem; }
+body > nav button { margin-left: .7rem; background: transparent; color: var(--paper); border-color: #ffffff73; }
+body > nav button:hover:not(:disabled) { background: #ffffff1a; color: var(--paper); border-color: var(--paper); }
+
 main { max-width: 1500px; margin: auto; padding: 1.5rem 2vw; }
-a { color: #096080; }
-input, button, select, textarea { font: inherit; border: 1px solid #adbdca; padding: .42rem .6rem; border-radius: .36rem; color: inherit; background: white; }
-button { background: #07685f; color: white; border-color: #07685f; cursor: pointer; }
-button:hover { filter: brightness(.9); }
-button:disabled { cursor: not-allowed; opacity: .6; }
-.panel, .notice { padding: 1.35rem; border-radius: .7rem; background: white; border: 1px solid #d4dfe8; margin-bottom: 1rem; }
+a { color: var(--link-blue); text-underline-offset: .2em; }
+
+input, button, select, textarea {
+  font: inherit;
+  border: 1px solid var(--control-edge);
+  padding: .42rem .6rem;
+  border-radius: var(--r-control);
+  color: inherit;
+  background: var(--paper);
+}
+/* Outlined by default; one filled primary per view (The One Teal Rule). */
+button { color: var(--ink); font-weight: 600; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--teal-wash); border-color: var(--ledger-teal); color: var(--ledger-teal); }
+button:disabled { cursor: not-allowed; opacity: .5; }
+.btn-primary { background: var(--ledger-teal); border-color: var(--ledger-teal); color: var(--paper); }
+.btn-primary:hover:not(:disabled) { background: var(--ledger-teal-deep); border-color: var(--ledger-teal-deep); color: var(--paper); }
+
+.panel, .notice { padding: 1.35rem; border-radius: var(--r-panel); background: var(--paper); border: 1px solid var(--hairline); margin-bottom: 1rem; }
 .panel h2 { font-size: 1.2rem; margin: 0; }
-.panel article { border-top: 1px solid #d4dfe8; padding-top: 1rem; margin-top: 1rem; overflow-wrap: anywhere; }
+.panel article { border-top: 1px solid var(--hairline); padding-top: 1rem; margin-top: 1rem; overflow-wrap: anywhere; }
 .login { max-width: 26rem; margin: 8vh auto; }
 .login input { display: block; width: 100%; }
-.error, .errorlist { color: #9e281e; }
+.error, .errorlist { color: var(--error-ink); }
+
+/* Review state pill, shared by the library and the review screen. */
+.state-tag { display: inline-block; color: var(--ledger-teal); background: var(--teal-tag); border-radius: var(--r-pill); padding: .15rem .65rem; font-weight: 600; font-size: .86rem; }
+.marker-provisional { color: var(--provisional-amber); font-weight: 700; font-size: .82rem; }

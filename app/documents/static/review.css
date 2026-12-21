@@ -1,20 +1,16 @@
 #review {
-  --ink: #18334b;
-  --line: #d4dfe8;
-  --muted: #456176;
-  --accent: #05685f;
   color: var(--ink);
   font: 1rem/1.45 system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
 #review * { box-sizing: border-box; }
-#review :focus-visible { outline: 3px solid #2084ca; outline-offset: 2px; }
+#review :focus-visible { outline: 3px solid var(--focus-blue); outline-offset: 2px; }
 #review h1, #review h2, #review h3, #review p { margin: .25rem 0 .55rem; }
 #review h1 { font-size: clamp(1.25rem, 3vw, 1.7rem); }
 #review h2, #review summary { font-size: 1.1rem; font-weight: 650; }
 #review h3 { font-size: 1rem; margin-top: 1.1rem; }
-#review small, #review span { color: var(--muted); font-size: .86rem; }
-#review a { color: var(--accent); text-underline-offset: .2em; }
+#review small, #review span { color: var(--ink-muted); font-size: .86rem; }
+#review a { color: var(--ledger-teal); text-underline-offset: .2em; }
 #review .rv-heading, #review .rv-tools {
   display: flex;
   align-items: center;
@@ -22,7 +18,7 @@
   gap: .45rem;
 }
 #review .rv-heading { justify-content: space-between; margin-bottom: .8rem; }
-#review .rv-tag { color: var(--accent); background: #d8f3eb; border-radius: 2rem; padding: .3rem .75rem; }
+#review .rv-tag { color: var(--ledger-teal); background: var(--teal-tag); border-radius: var(--r-pill); padding: .3rem .75rem; }
 #review .rv-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -31,9 +27,9 @@
 }
 #review form { display: grid; grid-template-columns: 100%; gap: .85rem; margin: 0; }
 #review section, #review details {
-  border: 1px solid var(--line);
-  border-radius: .8rem;
-  background: white;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-panel);
+  background: var(--paper);
   padding: 1rem;
   min-width: 0;
 }
@@ -41,9 +37,9 @@
 #review summary { cursor: pointer; }
 #review details[open] > summary { margin-bottom: .75rem; }
 #review details details summary { font-size: .94rem; }
-#review pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #eff4f8; padding: .6rem; }
-#review .rv-issues { background: #fff9e6; border-color: #e7c47b; color: #774612; }
-#review .rv-error { padding: .85rem; background: #fff2ef; border: 1px solid #cc5b47; color: #882317; }
+#review pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--tray); padding: .6rem; }
+#review .rv-issues { background: var(--issue-cream); border-color: var(--issue-edge); color: var(--issue-ink); }
+#review .rv-error { padding: .85rem; background: var(--error-blush); border: 1px solid var(--error-edge); color: var(--error-ink); }
 #review .rv-issues button { margin: .15rem 0; text-align: left; }
 #review form[inert] { opacity: .7; }
 #review #review-rows td:not(:first-of-type, :last-child) button { padding: .1rem .35rem; margin-top: .3rem; }
@@ -51,10 +47,10 @@
 #review #review-rows input { scroll-margin: 3rem; }
 #review ul { margin: .25rem 0; padding-left: 1.2rem; }
 #review input, #review select, #review textarea, #review button {
-  background: white;
+  background: var(--paper);
   color: var(--ink);
-  border: 1px solid #95aabc;
-  border-radius: .4rem;
+  border: 1px solid var(--control-edge);
+  border-radius: var(--r-control);
   padding: .45rem .6rem;
   font: inherit;
   min-width: 0;
@@ -64,9 +60,10 @@
 #review form :is(input, select, textarea) { display: block; width: 100%; margin-top: .25rem; }
 #review textarea { resize: vertical; }
 #review button { cursor: pointer; font-size: .9rem; font-weight: 600; }
-#review button:hover:not(:disabled) { background: #e8f7f6; border-color: var(--accent); color: var(--accent); }
+#review button:hover:not(:disabled) { background: var(--teal-wash); border-color: var(--ledger-teal); color: var(--ledger-teal); }
 #review button:disabled { opacity: .5; cursor: default; }
-#review .rv-primary { background: var(--accent); border-color: var(--accent); color: white; }
+#review .rv-primary { background: var(--ledger-teal); border-color: var(--ledger-teal); color: var(--paper); }
+#review .rv-primary:hover:not(:disabled) { background: var(--ledger-teal-deep); border-color: var(--ledger-teal-deep); color: var(--paper); }
 #review label + button, #review h3 button, #comparison button { margin-left: .5rem; padding: .2rem .4rem; }
 #review form .rv-tools { margin-top: .8rem; }
 #review-headers {
@@ -77,20 +74,21 @@
 }
 #review-headers > div:has(textarea) { grid-column: 1 / -1; }
 #review .rv-scroll { overflow: auto; max-height: 60vh; padding: .35rem; }
-#review table { width: 100%; border-spacing: 0; text-align: left; }
-#review td, #review th { padding: .5rem; vertical-align: top; border-bottom: 1px solid var(--line); }
-#review th { background: #eef4f8; }
+#review table { width: 100%; border-spacing: 0; text-align: left; font-variant-numeric: tabular-nums; }
+#review input { font-variant-numeric: tabular-nums; }
+#review td, #review th { padding: .5rem; vertical-align: top; border-bottom: 1px solid var(--hairline); }
+#review th { background: var(--tray); }
 #review-rows thead th { position: sticky; top: 0; z-index: 1; white-space: nowrap; }
 #review-rows tbody th { position: sticky; left: 0; }
 #review #review-rows input { min-width: 9rem; margin: 0; }
 #review #review-rows select { min-width: 4rem; margin: 0 0 .25rem; }
-#review-rows tr:focus-within { background: #e8f7f6; }
+#review-rows tr:focus-within { background: var(--teal-wash); }
 #comparison table { table-layout: fixed; white-space: pre-line; font-size: .9rem; }
 #comparison th:first-child { width: 25%; }
 #review .rv-pages { display: flex; flex-wrap: wrap; gap: .6rem; }
 #review .rv-pages > div { width: 7.6rem; display: flex; gap: .2rem; flex-wrap: wrap; align-content: start; }
 #review .rv-pages button { flex: auto; padding: .3rem; }
-#review .rv-pages button:first-child { flex-basis: 100%; background: #eff4f8; }
+#review .rv-pages button:first-child { flex-basis: 100%; background: var(--tray); }
 #review .rv-pages canvas { display: block; width: 100%; margin-bottom: .3rem; }
 #review .rv-source {
   display: grid;
@@ -100,7 +98,7 @@
   top: .5rem;
   height: calc(100dvh - 1rem);
   padding: .65rem;
-  background: #eef4f8;
+  background: var(--tray);
   z-index: 2;
 }
 #review .rv-source .rv-tools { font-size: .86rem; gap: .28rem; }
@@ -108,9 +106,9 @@
 #review #pdf-page { width: 4rem; }
 #review #ocr-text { overflow: auto; max-height: 20dvh; padding: .45rem; }
 #review #ocr-text summary { font-size: .9rem; }
-#pdf-scroll { background: #364c61; border-radius: .4rem; overflow: auto; min-width: 0; padding: 10px; }
+#pdf-scroll { background: var(--viewer-slate); border-radius: var(--r-control); overflow: auto; min-width: 0; padding: 10px; }
 #pdf-sheet { position: relative; width: fit-content; margin: auto; }
-#pdf-sheet canvas { display: block; background: white; }
+#pdf-sheet canvas { display: block; background: var(--paper); }
 #review .rv-text {
   position: absolute;
   inset: 0;

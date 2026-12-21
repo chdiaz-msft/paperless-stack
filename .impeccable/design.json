@@ -1,0 +1,552 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-21T03:56:42+00:00",
+  "title": "Design System: Document lab",
+  "extensions": {
+    "colorMeta": {
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#18334b",
+        "tonalRamp": [
+          "#1a2732",
+          "#204464",
+          "#2e618f",
+          "#3b7eb9",
+          "#619acc",
+          "#8bb5da",
+          "#b9d2e9",
+          "#eef2f6"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Ink Muted",
+        "canonical": "#456176",
+        "tonalRamp": [
+          "#20272c",
+          "#314554",
+          "#466277",
+          "#5a7f9a",
+          "#7b9ab2",
+          "#9eb5c7",
+          "#c5d3dd",
+          "#f0f3f4"
+        ]
+      },
+      "desk": {
+        "role": "neutral",
+        "displayName": "Desk",
+        "canonical": "#f4f7fa",
+        "tonalRamp": [
+          "#1e262f",
+          "#29425b",
+          "#3b5e82",
+          "#4d7aa8",
+          "#6f96be",
+          "#96b2cf",
+          "#c0d1e2",
+          "#eff2f5"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#262626",
+          "#424242",
+          "#5e5e5e",
+          "#7a7a7a",
+          "#969696",
+          "#b2b2b2",
+          "#d1d1d1",
+          "#f2f2f2"
+        ]
+      },
+      "tray": {
+        "role": "neutral",
+        "displayName": "Tray",
+        "canonical": "#eef4f8",
+        "tonalRamp": [
+          "#1d2830",
+          "#27485e",
+          "#376686",
+          "#4785ad",
+          "#6b9fc2",
+          "#93b9d2",
+          "#bed5e4",
+          "#eff3f5"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#d4dfe8",
+        "tonalRamp": [
+          "#1f272d",
+          "#2e4456",
+          "#42617b",
+          "#557e9f",
+          "#779ab6",
+          "#9bb5ca",
+          "#c3d2df",
+          "#f0f2f5"
+        ]
+      },
+      "control-edge": {
+        "role": "neutral",
+        "displayName": "Control Edge",
+        "canonical": "#95aabc",
+        "tonalRamp": [
+          "#21272b",
+          "#334351",
+          "#496074",
+          "#5f7d96",
+          "#7f98ae",
+          "#a1b4c4",
+          "#c7d2db",
+          "#f1f2f4"
+        ]
+      },
+      "harbor-navy": {
+        "role": "secondary",
+        "displayName": "Harbor Navy",
+        "canonical": "#102c43",
+        "tonalRamp": [
+          "#182834",
+          "#1a466b",
+          "#246498",
+          "#2f82c6",
+          "#569dd7",
+          "#83b7e2",
+          "#b5d4ed",
+          "#eef3f7"
+        ]
+      },
+      "viewer-slate": {
+        "role": "secondary",
+        "displayName": "Viewer Slate",
+        "canonical": "#364c61",
+        "tonalRamp": [
+          "#20262d",
+          "#2f4355",
+          "#435f79",
+          "#587b9d",
+          "#7997b4",
+          "#9db3c8",
+          "#c4d1de",
+          "#f0f2f4"
+        ]
+      },
+      "ledger-teal": {
+        "role": "primary",
+        "displayName": "Ledger Teal",
+        "canonical": "#05685f",
+        "tonalRamp": [
+          "#113b37",
+          "#067f74",
+          "#09b4a4",
+          "#0bead5",
+          "#37f5e4",
+          "#6df8eb",
+          "#a7fbf3",
+          "#ebf9f8"
+        ]
+      },
+      "ledger-teal-deep": {
+        "role": "neutral",
+        "displayName": "Ledger Teal Deep",
+        "canonical": "#04544d",
+        "tonalRamp": [
+          "#113b37",
+          "#067f74",
+          "#09b4a5",
+          "#0bead6",
+          "#37f5e5",
+          "#6df8ec",
+          "#a7fbf4",
+          "#ebf9f8"
+        ]
+      },
+      "teal-wash": {
+        "role": "primary",
+        "displayName": "Teal Wash",
+        "canonical": "#e8f7f6",
+        "tonalRamp": [
+          "#1b3130",
+          "#22625e",
+          "#318c86",
+          "#3fb6ae",
+          "#64c9c2",
+          "#8dd8d3",
+          "#bbe7e4",
+          "#eff6f5"
+        ]
+      },
+      "teal-tag": {
+        "role": "primary",
+        "displayName": "Teal Tag",
+        "canonical": "#d8f3eb",
+        "tonalRamp": [
+          "#1a322b",
+          "#1f6551",
+          "#2c9073",
+          "#3abb95",
+          "#5fcead",
+          "#8adbc3",
+          "#b9e9db",
+          "#eef6f4"
+        ]
+      },
+      "link-blue": {
+        "role": "secondary",
+        "displayName": "Link Blue",
+        "canonical": "#096080",
+        "tonalRamp": [
+          "#122f3a",
+          "#095d7c",
+          "#0c84b0",
+          "#10ace5",
+          "#3cc0f1",
+          "#70d1f5",
+          "#a9e4f9",
+          "#ecf5f9"
+        ]
+      },
+      "focus-blue": {
+        "role": "secondary",
+        "displayName": "Focus Blue",
+        "canonical": "#2084ca",
+        "tonalRamp": [
+          "#162937",
+          "#124b72",
+          "#1a6aa3",
+          "#218ad3",
+          "#4aa4e2",
+          "#7bbcea",
+          "#b0d7f2",
+          "#edf3f8"
+        ]
+      },
+      "match-mint": {
+        "role": "tertiary",
+        "displayName": "Match Mint",
+        "canonical": "#d3efe4",
+        "tonalRamp": [
+          "#1c3129",
+          "#236149",
+          "#328a68",
+          "#41b487",
+          "#66c7a1",
+          "#8fd6ba",
+          "#bce7d6",
+          "#eff6f3"
+        ]
+      },
+      "match-ink": {
+        "role": "tertiary",
+        "displayName": "Match Ink",
+        "canonical": "#114f3b",
+        "tonalRamp": [
+          "#17352c",
+          "#176d51",
+          "#219b74",
+          "#2bc996",
+          "#53daae",
+          "#81e4c4",
+          "#b3efdc",
+          "#edf7f4"
+        ]
+      },
+      "issue-cream": {
+        "role": "tertiary",
+        "displayName": "Issue Cream",
+        "canonical": "#fff9e6",
+        "tonalRamp": [
+          "#3d320f",
+          "#856500",
+          "#bd8f00",
+          "#f5ba00",
+          "#ffcd2e",
+          "#ffda66",
+          "#ffe9a3",
+          "#faf6eb"
+        ]
+      },
+      "issue-edge": {
+        "role": "tertiary",
+        "displayName": "Issue Edge",
+        "canonical": "#e7c47b",
+        "tonalRamp": [
+          "#362c16",
+          "#705214",
+          "#a0751d",
+          "#cf9826",
+          "#dfb04e",
+          "#e7c57e",
+          "#f1dcb1",
+          "#f8f4ed"
+        ]
+      },
+      "issue-ink": {
+        "role": "tertiary",
+        "displayName": "Issue Ink",
+        "canonical": "#774612",
+        "tonalRamp": [
+          "#372715",
+          "#734411",
+          "#a46019",
+          "#d57d20",
+          "#e49949",
+          "#ebb47a",
+          "#f3d2af",
+          "#f8f2ed"
+        ]
+      },
+      "provisional-amber": {
+        "role": "tertiary",
+        "displayName": "Provisional Amber",
+        "canonical": "#8c4700",
+        "tonalRamp": [
+          "#3d270f",
+          "#854300",
+          "#bd6000",
+          "#f57c00",
+          "#ff982e",
+          "#ffb466",
+          "#ffd2a3",
+          "#faf2eb"
+        ]
+      },
+      "error-blush": {
+        "role": "tertiary",
+        "displayName": "Error Blush",
+        "canonical": "#fff2ef",
+        "tonalRamp": [
+          "#3d180f",
+          "#851900",
+          "#bd2300",
+          "#f52e00",
+          "#ff552e",
+          "#ff8366",
+          "#ffb4a3",
+          "#faedeb"
+        ]
+      },
+      "error-edge": {
+        "role": "tertiary",
+        "displayName": "Error Edge",
+        "canonical": "#cc5b47",
+        "tonalRamp": [
+          "#331d19",
+          "#68281d",
+          "#943929",
+          "#c04a35",
+          "#d26d5b",
+          "#de9487",
+          "#ebbfb7",
+          "#f7efee"
+        ]
+      },
+      "error-ink": {
+        "role": "tertiary",
+        "displayName": "Error Ink",
+        "canonical": "#882317",
+        "tonalRamp": [
+          "#371916",
+          "#711d13",
+          "#a12a1b",
+          "#d13623",
+          "#e15c4c",
+          "#e9887c",
+          "#f2b7b0",
+          "#f8eeed"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Filename on review; page titles."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section headings and summaries."
+      },
+      "brand": {
+        "displayName": "Brand",
+        "purpose": "Nav bar wordmark."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Review screen prose and values."
+      },
+      "body-app": {
+        "displayName": "Body App",
+        "purpose": "App shell body text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels and table headers."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Revision, sync state, help text."
+      }
+    },
+    "shadows": [],
+    "motion": [],
+    "focusRing": {
+      "value": "3px solid #2084ca",
+      "offset": "2px"
+    },
+    "breakpoints": [
+      {
+        "name": "review-stack",
+        "value": "max-width: 54rem"
+      },
+      {
+        "name": "short-viewport",
+        "value": "max-height: 32rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Default Button",
+      "kind": "button",
+      "refersTo": "button-default",
+      "description": "Outlined tool button; every action except the single commit.",
+      "html": "<button class=\"ds-btn\">Save changes</button>",
+      "css": ".ds-btn{background:#fff;color:#18334b;border:1px solid #95aabc;border-radius:.4rem;padding:.45rem .6rem;font:600 .9rem/1.45 system-ui,sans-serif;cursor:pointer}.ds-btn:hover{background:#e8f7f6;border-color:#05685f;color:#05685f}.ds-btn:focus-visible{outline:3px solid #2084ca;outline-offset:2px}.ds-btn:active{background:#d8f3eb}.ds-btn:disabled{opacity:.5;cursor:default}"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one filled teal action per view (Approve review).",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Approve review</button>",
+      "css": ".ds-btn{background:#fff;color:#18334b;border:1px solid #95aabc;border-radius:.4rem;padding:.45rem .6rem;font:600 .9rem/1.45 system-ui,sans-serif;cursor:pointer}.ds-btn:hover{background:#e8f7f6;border-color:#05685f;color:#05685f}.ds-btn:focus-visible{outline:3px solid #2084ca;outline-offset:2px}.ds-btn:active{background:#d8f3eb}.ds-btn:disabled{opacity:.5;cursor:default}.ds-btn-primary{background:#05685f;border-color:#05685f;color:#fff}.ds-btn-primary:hover{background:#04544d;color:#fff}"
+    },
+    {
+      "name": "Labeled Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Block-level field with a semibold label above.",
+      "html": "<label class=\"ds-label\">PO number<input class=\"ds-input\" value=\"000123-A\"></label>",
+      "css": ".ds-label{display:block;font:600 .85rem/1.45 system-ui,sans-serif;color:#18334b}.ds-input{display:block;width:100%;margin-top:.25rem;background:#fff;color:#18334b;border:1px solid #95aabc;border-radius:.4rem;padding:.45rem .6rem;font:400 1rem/1.45 system-ui,sans-serif;box-sizing:border-box}.ds-input:hover{border-color:#456176}.ds-input:focus-visible{outline:3px solid #2084ca;outline-offset:2px}"
+    },
+    {
+      "name": "Navigation Bar",
+      "kind": "nav",
+      "refersTo": "nav-bar",
+      "description": "Harbor Navy top bar with brand and primary areas.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-brand\" href=\"#\">Document lab</a><a href=\"#\">Library</a><a href=\"#\">Review queue</a><a href=\"#\">Batches</a></nav>",
+      "css": ".ds-nav{display:flex;align-items:center;flex-wrap:wrap;gap:1.25rem;background:#102c43;color:#fff;padding:.8rem 3vw;font:15px/1.5 system-ui,sans-serif}.ds-nav a{color:#fff;text-decoration:none}.ds-nav a:hover{text-decoration:underline}.ds-nav a:focus-visible{outline:3px solid #2084ca;outline-offset:2px}.ds-nav a:active{opacity:.8}.ds-brand{font-weight:700;font-size:1.2rem;margin-right:1rem}"
+    },
+    {
+      "name": "State Tag and Markers",
+      "kind": "chip",
+      "refersTo": "state-tag",
+      "description": "Review state pill, exact-match chip and provisional marker.",
+      "html": "<span class=\"ds-tag\">Needs review</span> <span class=\"ds-match\">Match</span> <strong class=\"ds-prov\">Provisional</strong>",
+      "css": ".ds-tag{color:#05685f;background:#d8f3eb;border-radius:2rem;padding:.3rem .75rem;font:700 .86rem system-ui,sans-serif}.ds-match{background:#d3efe4;color:#114f3b;padding:.15rem .3rem;font:400 .9rem system-ui,sans-serif}.ds-prov{color:#8c4700;font:700 .82rem system-ui,sans-serif}"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Flat white section with hairline border; no shadow.",
+      "html": "<section class=\"ds-panel\"><h2>Document details</h2><p class=\"ds-meta\">All headers required to approve. Confidence unavailable.</p></section>",
+      "css": ".ds-panel{background:#fff;border:1px solid #d4dfe8;border-radius:.8rem;padding:1rem;color:#18334b;font:1rem/1.45 system-ui,sans-serif}.ds-panel h2{font-size:1.1rem;font-weight:650;margin:.25rem 0 .55rem}.ds-meta{color:#456176;font-size:.86rem;margin:0}"
+    },
+    {
+      "name": "Needs Attention Panel",
+      "kind": "custom",
+      "refersTo": "issues-panel",
+      "description": "Calm amber issue list; buttons jump to the field at fault.",
+      "html": "<section class=\"ds-issues\"><h2>Needs attention</h2><ul><li><button class=\"ds-issue-btn\">PO_NUMBER is missing</button></li></ul></section>",
+      "css": ".ds-issues{background:#fff9e6;border:1px solid #e7c47b;color:#774612;border-radius:.8rem;padding:1rem;font:1rem/1.45 system-ui,sans-serif}.ds-issues h2{font-size:1.1rem;font-weight:650;margin:.25rem 0 .55rem}.ds-issues ul{margin:.25rem 0;padding-left:1.2rem}.ds-issue-btn{background:#fff;color:#18334b;border:1px solid #95aabc;border-radius:.4rem;padding:.45rem .6rem;font:600 .9rem system-ui,sans-serif;text-align:left;cursor:pointer}.ds-issue-btn:hover{background:#e8f7f6;border-color:#05685f;color:#05685f}.ds-issue-btn:focus-visible{outline:3px solid #2084ca;outline-offset:2px}.ds-issue-btn:active{background:#d8f3eb}"
+    },
+    {
+      "name": "Error Banner",
+      "kind": "custom",
+      "refersTo": "error-banner",
+      "description": "Reserved for real failures: conflicts, validation, sync.",
+      "html": "<div class=\"ds-error\" role=\"alert\">Repository sync failed. Your local review is saved.</div>",
+      "css": ".ds-error{background:#fff2ef;border:1px solid #cc5b47;color:#882317;padding:.85rem;font:1rem/1.45 system-ui,sans-serif}"
+    },
+    {
+      "name": "Source Tray",
+      "kind": "custom",
+      "refersTo": "source-tray",
+      "description": "Signature: sticky tray with toolbar and the PDF page on Viewer Slate.",
+      "html": "<section class=\"ds-tray\"><div class=\"ds-tools\"><button class=\"ds-tb\" aria-label=\"Previous page\">&larr;</button><span>Page 1 of 3</span><button class=\"ds-tb\" aria-label=\"Next page\">&rarr;</button><button class=\"ds-tb\">Fit</button></div><div class=\"ds-well\"><div class=\"ds-page\"></div></div><small class=\"ds-status\">Page 1 rendered</small></section>",
+      "css": ".ds-tray{display:grid;gap:.5rem;background:#eef4f8;border:1px solid #d4dfe8;border-radius:.8rem;padding:.65rem;font:1rem/1.45 system-ui,sans-serif;color:#18334b}.ds-tools{display:flex;align-items:center;gap:.28rem;font-size:.86rem}.ds-tb{min-width:2.15rem;padding:.4rem;background:#fff;color:#18334b;border:1px solid #95aabc;border-radius:.4rem;font:600 .9rem system-ui,sans-serif;cursor:pointer}.ds-tb:hover{background:#e8f7f6;border-color:#05685f;color:#05685f}.ds-tb:focus-visible{outline:3px solid #2084ca;outline-offset:2px}.ds-tb:active{background:#d8f3eb}.ds-well{background:#364c61;border-radius:.4rem;padding:10px}.ds-page{background:#fff;width:8.5rem;height:11rem;margin:auto}.ds-status{color:#456176;font-size:.86rem}"
+    },
+    {
+      "name": "Line-Item Grid",
+      "kind": "custom",
+      "description": "Ruled editable table with tray header and teal-washed focus row.",
+      "html": "<table class=\"ds-grid\"><thead><tr><th>#</th><th>Page</th><th>Qty</th><th>Unit price</th></tr></thead><tbody><tr><th>1</th><td><button class=\"ds-ev\">p. 1</button></td><td><input value=\"12\"></td><td><input value=\"1.2345\"></td></tr></tbody></table>",
+      "css": ".ds-grid{width:100%;border-spacing:0;text-align:left;font:1rem/1.45 system-ui,sans-serif;color:#18334b;background:#fff}.ds-grid th,.ds-grid td{padding:.5rem;border-bottom:1px solid #d4dfe8;vertical-align:top}.ds-grid th{background:#eef4f8;font-weight:600;font-size:.85rem;white-space:nowrap}.ds-grid tr:focus-within{background:#e8f7f6}.ds-grid input{width:9rem;border:1px solid #95aabc;border-radius:.4rem;padding:.45rem .6rem;font:inherit}.ds-grid input:focus-visible,.ds-ev:focus-visible{outline:3px solid #2084ca;outline-offset:2px}.ds-ev{padding:.1rem .35rem;background:#fff;border:1px solid #95aabc;border-radius:.4rem;font:600 .9rem system-ui,sans-serif;cursor:pointer}.ds-ev:hover{background:#e8f7f6;color:#05685f;border-color:#05685f}.ds-ev:active{background:#d8f3eb}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Evidence Desk",
+    "overview": "The Document lab is a clerk's desk. The original page lies on one side, the record being filled in lies on the other, and both stay on the desk together. Every surface supports one act, checking a value against the paper it came from, and nothing on screen competes with that. The PDF sits in a quiet gray-blue tray on a slate backing so the white page reads as the physical original. The extracted data sits on plain white panels with hairline edges, like forms on the desk's surface.\n\nThe mood is calm, factual and unhurried. Color is mostly absent: ink on white, a navy bar at the top, and teal only where the operator acts or where something is confirmed. Problems are stated, not shouted. Issues arrive as cream-and-amber notes and red is kept for real failures. Density is that of a working form, with readable labels, generous cell padding and clear grouping, never the cramped gray grid of a legacy ERP.\n\nConfirmed rejections: **dense ERP grayness** (cramped grids, tiny type, no hierarchy) and **alarm-red dashboards** (turning every issue into a red warning).",
+    "keyCharacteristics": [
+      "Source and data side by side; the PDF never leaves the screen while data is edited.",
+      "Flat surfaces separated by hairlines and tonal trays, never shadows.",
+      "One filled teal action per view; everything else is outlined.",
+      "System font throughout; hierarchy from weight and size, not from typeface changes.",
+      "Amber for \"needs a person\", red only for \"something failed\"."
+    ],
+    "rules": [
+      {
+        "name": "The Amber Is Not Red Rule",
+        "body": "\"Needs a person\" is amber on cream; red appears only when something actually failed (a save conflict, a validation error, a sync failure). If a screen with no failures shows red, it is wrong.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Teal Rule",
+        "body": "Ledger Teal fills at most one button per view, the action that commits the review. Teal elsewhere is text, tint or wash, never a second filled button.",
+        "section": "colors"
+      },
+      {
+        "name": "The Say It in Words Rule",
+        "body": "State, provenance and limits are written out in plain text (\"Confidence unavailable. Check values against the source pages.\") rather than encoded in icons or color alone.",
+        "section": "typography"
+      },
+      {
+        "name": "The Desk Stays Split Rule",
+        "body": "On any screen wide enough, the source and the record share the screen at equal weight. Never stack the PDF behind a tab or modal at desktop widths.",
+        "section": "layout"
+      },
+      {
+        "name": "The No-Shadow Rule",
+        "body": "Separate surfaces with a 1px Hairline or a step in tone, never a shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep the source tray (#eef4f8) and the PDF on the Viewer Slate (#364c61) visible beside any editable data at widths above 54rem.",
+      "Do give every extracted value a route back to its source page (`p. N` evidence buttons, page links in search results).",
+      "Do use outlined default buttons (Paper, 1px #95aabc, 0.4rem radius) and fill only the single committing action with Ledger Teal (#05685f).",
+      "Do show \"needs a person\" states in Issue Cream (#fff9e6) / Issue Edge (#e7c47b) / Issue Ink (#774612).",
+      "Do separate surfaces with 1px Hairline (#d4dfe8) borders and tonal steps (Desk → Tray → Paper).",
+      "Do keep the 3px Focus Blue (#2084ca) outline with a 2px offset on every focusable element.",
+      "Do write state, provenance and limits in plain words beside the value.",
+      "Do set `font-variant-numeric: tabular-nums` on tables and inputs, and right-align amount columns."
+    ],
+    "donts": [
+      "Don't drift into dense ERP grayness: no cramped grids, sub-0.85rem labels, or tables without the 0.5rem cell padding and sticky headers.",
+      "Don't build an alarm-red dashboard: never use the Error palette (#fff2ef / #cc5b47 / #882317) for issues, missing values or provisional states.",
+      "Don't add `box-shadow` elevation; the system is flat.",
+      "Don't fill more than one button per view with teal, or introduce new accent hues.",
+      "Don't hide the original PDF behind tabs, modals or a separate page while the operator is editing its data.",
+      "Don't introduce a second typeface; system-ui carries every role."
+    ]
+  }
+}

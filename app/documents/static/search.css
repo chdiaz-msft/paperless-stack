@@ -12,30 +12,42 @@
   gap: .9rem;
   align-items: end;
   padding: 1rem;
-  background: #eff4f8;
-  border-radius: .6rem;
+  background: var(--tray);
+  border-radius: var(--r-filter);
 }
-.library label, .library small { display: block; margin: .25rem 0; color: #42576b; }
+.library label, .library small { display: block; margin: .25rem 0; color: var(--ink-muted); }
 .library input, .library select { box-sizing: border-box; width: 100%; }
-.library .errorlist { padding: 0; list-style: none; color: #942126; }
+.library .errorlist { padding: 0; list-style: none; color: var(--error-ink); }
 .library .results { overflow-x: auto; }
-.library table { border-collapse: collapse; width: 100%; min-width: 48rem; }
+.library table { border-collapse: collapse; width: 100%; min-width: 48rem; font-variant-numeric: tabular-nums; }
 .library th, .library td {
   text-align: left;
   padding: .8rem;
-  border-bottom: 1px solid #d5dfe8;
+  border-bottom: 1px solid var(--hairline);
   vertical-align: top;
   overflow-wrap: anywhere;
 }
-.library th { background: #eff4f8; }
-.library tbody tr:hover { background: #f6f9fb; }
-.library strong { color: #8c4700; font-size: .82rem; }
-.library .match { background: #d3efe4; color: #114f3b; padding: .15rem .3rem; }
+.library th { background: var(--tray); }
+.library tbody tr:hover { background: var(--desk); }
+.library .match { background: var(--match-mint); color: var(--match-ink); padding: .15rem .3rem; }
+.library .status small { margin-top: .4rem; }
+.library .issues {
+  margin-top: .55rem;
+  padding: .45rem .6rem;
+  background: var(--issue-cream);
+  border: 1px solid var(--issue-edge);
+  border-radius: var(--r-control);
+  color: var(--issue-ink);
+}
 .library .issue {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: .75rem;
-  margin-top: .5rem;
-  font-size: .9rem;
+  font-size: .86rem;
 }
+.library .issue + .issue { margin-top: .2rem; }
+.library .issue a { color: var(--issue-ink); }
+.library .issue a:last-child { font-size: .8rem; white-space: nowrap; overflow-wrap: normal; }
+.library .num { text-align: right; white-space: nowrap; overflow-wrap: normal; }
 .library td:first-child, .library td:last-child { min-width: 12rem; }
