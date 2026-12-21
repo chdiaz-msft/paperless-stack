@@ -411,6 +411,13 @@ The two-page live download establishes access/integrity only; its business value
 The current corpus has twenty logical documents, not the more-than-25-document search acceptance set.
 Malformed/encrypted source rejection, formula-leading export values, multi-user permissions and recovery scenarios are matrix entries requiring later executable integration evidence, not claimed PDF test coverage.
 
+### Validation corpus
+
+`validation\` holds a larger synthetic validation set: 87 files, 621 pages, 242 documents and 2,064 ground-truth rows. It covers all six PO/receiving types and the AP types (freight bill, freight invoice, equipment, lease, customs, software). Its layouts, scan defects, label traps and batch configurations are modelled on the real paperwork, with fictional names and values throughout.
+`validation\manifest.schema.json` (version 2) adds page-level capture metadata, expected intake outcomes, AP fields, phase-2 fields and true PO links.
+`validation\evaluate.py` scores the lab's `analyze`/`propose`/`extract` against it; see `validation\README.md` for the coverage table and the current baseline.
+It is synthetic and unreviewed, like the phase 1 fixtures.
+
 Run from PowerShell in the repository root:
 
 ```powershell

@@ -22,3 +22,5 @@
 /app/node_modules/
 /app/**/__pycache__/
 /.claude/worktrees/
+/validation/corpus-local/
+/validation/**/__pycache__/

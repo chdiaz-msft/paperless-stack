@@ -1,3 +1,5 @@
 deploy/azure/*.sh text eol=lf
 deploy/azure/cloud-init.yaml text eol=lf
 paperless-ai/prompt-entrypoint.sh text eol=lf
+validation/corpus/** -text -diff
+validation/corpus/manifest.json text eol=lf diff

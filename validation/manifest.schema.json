@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:paperless-poc:validation-manifest:2",
+  "title": "Synthetic validation corpus manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "generator", "self_organizations", "sources", "coverage", "stats"],
+  "properties": {
+    "schema_version": {"const": "2"},
+    "generator": {"type": "object"},
+    "self_organizations": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "sources": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/source"}},
+    "coverage": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+    "stats": {"type": "object"}
+  },
+  "$defs": {
+    "pages": {"type": "array", "uniqueItems": true, "items": {"type": "integer", "minimum": 1}},
+    "field": {
+      "type": "object", "additionalProperties": false,
+      "required": ["value", "pages", "anchor", "confidence", "unavailable_reason"],
+      "properties": {
+        "value": {"type": ["string", "array", "null"], "items": {"type": "string"}},
+        "pages": {"$ref": "#/$defs/pages"},
+        "anchor": {"type": ["string", "null"]},
+        "confidence": {"type": "null"},
+        "unavailable_reason": {"type": ["string", "null"]}
+      }
+    },
+    "row": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "order", "pages", "cells"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "order": {"type": "integer", "minimum": 1},
+        "pages": {"$ref": "#/$defs/pages", "minItems": 1},
+        "cells": {"type": "object", "additionalProperties": {"$ref": "#/$defs/field"}}
+      }
+    },
+    "page": {
+      "type": "object", "additionalProperties": false,
+      "required": ["page", "disposition", "reason", "render", "text_layer", "content_rotation", "pdf_rotation",
+                   "skew_deg", "dpi", "color", "effects", "annotations", "source_size_pt"],
+      "properties": {
+        "page": {"type": "integer", "minimum": 1},
+        "disposition": {"enum": ["document", "shared", "blank", "separator", "duplicate", "unreadable", "review"]},
+        "reason": {"type": "string", "minLength": 1},
+        "render": {"enum": ["vector", "raster", "photo"]},
+        "text_layer": {"enum": ["native", "none", "ocr-clean", "ocr-noisy"]},
+        "content_rotation": {"enum": [0, 90, 180, 270]},
+        "pdf_rotation": {"enum": [0, 90, 180, 270]},
+        "skew_deg": {"type": "number"},
+        "dpi": {"type": ["integer", "null"]},
+        "color": {"enum": ["bw", "gray", "color", null]},
+        "effects": {"type": "array", "items": {"type": "string"}},
+        "annotations": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["kind", "note"],
+            "properties": {
+              "kind": {"enum": ["circle", "check", "hand", "scribble", "stamp", "strike", "initials"]},
+              "note": {"type": "string"}
+            }
+          }
+        },
+        "source_size_pt": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer"}}
+      }
+    },
+    "document": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "pages", "collection", "doc_type", "doc_nature", "printed_title", "layout", "vendor_profile",
+                   "headers", "phase2", "rows", "expected_row_count", "po_links", "issues", "annotations", "tags"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "pages": {"$ref": "#/$defs/pages", "minItems": 1},
+        "collection": {"enum": ["po-receiving", "ap"]},
+        "doc_type": {"enum": ["Purchase Order", "Invoice", "Packing List", "Bill of Lading", "Pick List",
+                              "Overstock Sheet", "Freight Bill", "Freight Invoice", null]},
+        "doc_nature": {"enum": ["Outbound Freight / LTL", "Software Subscription", "Equipment Maintenance",
+                                "Vehicle Lease / Miscellaneous Charges", "Customs Brokerage", null]},
+        "printed_title": {"type": "string"},
+        "layout": {"type": "string", "minLength": 1},
+        "vendor_profile": {"type": ["string", "null"]},
+        "headers": {"type": "object", "additionalProperties": {"$ref": "#/$defs/field"}},
+        "phase2": {"type": "object", "additionalProperties": {"$ref": "#/$defs/field"}},
+        "rows": {"type": "array", "items": {"$ref": "#/$defs/row"}},
+        "expected_row_count": {"type": "integer", "minimum": 0},
+        "po_links": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "issues": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_]+$"}},
+        "annotations": {"type": "array", "items": {"type": "string"}},
+        "tags": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "source": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "path", "format", "bytes", "sha256", "page_count", "provenance", "approval", "scenario",
+                   "tags", "expected_intake", "page_dispositions", "documents"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "path": {"type": "string", "minLength": 1},
+        "format": {"enum": ["pdf", "png", "jpeg", "tiff"]},
+        "bytes": {"type": "integer", "minimum": 0},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "page_count": {"type": ["integer", "null"], "minimum": 1},
+        "provenance": {"const": "synthetic"},
+        "approval": {
+          "type": "object", "additionalProperties": false,
+          "required": ["status", "reviewer", "evidence_ref"],
+          "properties": {
+            "status": {"enum": ["unreviewed", "owner-reviewed"]},
+            "reviewer": {"type": ["string", "null"]},
+            "evidence_ref": {"type": ["string", "null"]}
+          }
+        },
+        "scenario": {"type": "string", "minLength": 1},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "expected_intake": {
+          "type": "object", "additionalProperties": false, "required": ["lab", "reason"],
+          "properties": {"lab": {"enum": ["accept", "reject"]}, "reason": {"type": ["string", "null"]}}
+        },
+        "page_dispositions": {"type": "array", "items": {"$ref": "#/$defs/page"}},
+        "documents": {"type": "array", "items": {"$ref": "#/$defs/document"}},
+        "notes": {"type": "string"}
+      }
+    }
+  }
+}
