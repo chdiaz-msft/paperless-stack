@@ -25,6 +25,7 @@
 # Python tooling
 /.venv/
 .coverage
+coverage.xml
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/

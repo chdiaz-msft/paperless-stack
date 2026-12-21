@@ -33,6 +33,9 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          # diff-cover needs history back to the merge-base with the target branch.
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -46,3 +49,5 @@ jobs:
         run: just setup
       - name: just check
         run: just check
+        env:
+          DIFF_BASE: origin/${{ github.base_ref || 'main' }}

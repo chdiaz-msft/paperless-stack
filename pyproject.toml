@@ -28,6 +28,7 @@ ocr = [
 [dependency-groups]
 dev = [
     "deptry>=0.23",
+    "diff-cover>=9.2",
     "django-migration-linter>=5.2",
     "django-stubs[compatible-mypy]>=5.2,<5.3",
     "django-stubs-ext>=5.2,<5.3",
@@ -127,6 +128,7 @@ addopts = [
     "--strict-config",
     "--cov=app",
     "--cov-report=term-missing:skip-covered",
+    "--cov-report=xml:coverage.xml",
     # Ratchet: only ever raise this. Baseline 74.75% (Windows, 2026-12-19); Linux CI skips the
     # 4-statement Windows ACL branch in lab_accounts (~0.12pp), so the shared floor starts at 74.5.
     "--cov-fail-under=74.5",

@@ -1,9 +1,9 @@
-const $ = selector => document.querySelector(selector);
+const $ = (selector) => document.querySelector(selector);
 const data = JSON.parse($("#review-data").textContent);
 const form = $("#review-form");
 const type = $("#doc-type");
 const note = $("#review-note");
-const copy = value => structuredClone(value);
+const copy = (value) => structuredClone(value);
 const groupingRequired = data.issues.includes("ambiguous_boundary");
 const locked = !data.can_edit || groupingRequired || Boolean(data.candidate);
 
@@ -26,7 +26,10 @@ const sheet = $("#pdf-sheet");
 const status = $("#pdf-status");
 const pageInput = $("#pdf-page");
 let pdfjs, pdf, rendering;
-let current = data.pages[0], zoom = 1, angle = 0, renderId = 0;
+let current = data.pages[0],
+  zoom = 1,
+  angle = 0,
+  renderId = 0;
 
 async function showPage(number = current) {
   if (!Number.isInteger(number) || number < 1 || number > data.page_count) return;
@@ -47,7 +50,7 @@ async function showPage(number = current) {
     if (id !== renderId) return;
     const rotation = (page.rotate + angle) % 360;
     const unit = page.getViewport({ scale: 1, rotation });
-    const scale = zoom * (scroll.clientWidth - 20) / unit.width;
+    const scale = (zoom * (scroll.clientWidth - 20)) / unit.width;
     const viewport = page.getViewport({ scale, rotation });
     const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(16000000 / (viewport.width * viewport.height)));
     const canvas = element("canvas");
@@ -56,7 +59,9 @@ async function showPage(number = current) {
     canvas.style.width = `${viewport.width}px`;
     canvas.setAttribute("aria-label", `Source page ${number}`);
     rendering = page.render({
-      canvasContext: canvas.getContext("2d"), viewport, transform: [ratio, 0, 0, ratio, 0, 0],
+      canvasContext: canvas.getContext("2d"),
+      viewport,
+      transform: [ratio, 0, 0, ratio, 0, 0],
     });
     await rendering.promise;
     if (id !== renderId) return;
@@ -68,9 +73,10 @@ async function showPage(number = current) {
     const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport });
     await layer.render();
   } catch {
-    if (id === renderId) status.textContent = sheet.firstChild
-      ? `Page ${number} · Text selection unavailable`
-      : "Cannot render page. Use Open PDF to inspect the source.";
+    if (id === renderId)
+      status.textContent = sheet.firstChild
+        ? `Page ${number} · Text selection unavailable`
+        : "Cannot render page. Use Open PDF to inspect the source.";
   }
 }
 
@@ -86,7 +92,10 @@ $("#next-page").onclick = () => showPage(current + 1);
 $("#zoom-out").onclick = () => resize(0.8);
 $("#zoom-fit").onclick = () => resize(0);
 $("#zoom-in").onclick = () => resize(1.25);
-$("#rotate").onclick = () => { angle = (angle + 90) % 360; showPage(); };
+$("#rotate").onclick = () => {
+  angle = (angle + 90) % 360;
+  showPage();
+};
 new ResizeObserver(() => showPage()).observe(scroll);
 
 function evidence(page) {
@@ -99,7 +108,7 @@ function followEvidence(page) {
 
 const headers = copy(data.headers);
 function headerKeys() {
-  return (data.required[type.value] ?? ["PO_NUMBER", "VENDOR_NAME", "DOC_DATE"]).filter(key => key !== "DOC_TYPE");
+  return (data.required[type.value] ?? ["PO_NUMBER", "VENDOR_NAME", "DOC_DATE"]).filter((key) => key !== "DOC_TYPE");
 }
 
 function renderHeaders() {
@@ -121,9 +130,11 @@ function renderHeaders() {
     input.id = label.htmlFor = `header-${key}`;
     if (key === "DOC_DATE") input.type = "date";
     if (key === "TOTAL_AMOUNT") input.inputMode = "decimal";
-    input.value = multiline ? (headers[key] ?? []).join("\n") : headers[key] ?? "";
+    input.value = multiline ? (headers[key] ?? []).join("\n") : (headers[key] ?? "");
     input.readOnly = !data.can_edit || pending;
-    input.oninput = () => { headers[key] = multiline ? input.value.split("\n") : input.value; };
+    input.oninput = () => {
+      headers[key] = multiline ? input.value.split("\n") : input.value;
+    };
     block.append(label);
     const source = data.evidence[key];
     if (source) {
@@ -153,7 +164,7 @@ function pagesOf(row) {
 }
 
 function assignPages(row, selected) {
-  row.pages = data.pages.filter(n => n === row.page || selected.includes(n));
+  row.pages = data.pages.filter((n) => n === row.page || selected.includes(n));
 }
 
 function renderRows(focusIndex) {
@@ -173,14 +184,17 @@ function renderRows(focusIndex) {
     page.required = true;
     page.disabled = locked;
     page.onchange = () => {
-      const other = pagesOf(row).filter(n => n !== row.page);
+      const other = pagesOf(row).filter((n) => n !== row.page);
       row.page = Number(page.value);
       assignPages(row, other);
       showPage(row.page);
       renderRows(index);
     };
     const source = tr.insertCell();
-    source.append(page, button("View", () => showPage(row.page), `View ${label} source`));
+    source.append(
+      page,
+      button("View", () => showPage(row.page), `View ${label} source`),
+    );
     if (data.pages.length > 1) {
       const coverage = element("select");
       coverage.multiple = true;
@@ -193,7 +207,10 @@ function renderRows(focusIndex) {
         coverage.add(option);
       }
       coverage.onchange = () => {
-        assignPages(row, [...coverage.selectedOptions].map(o => Number(o.value)));
+        assignPages(
+          row,
+          [...coverage.selectedOptions].map((o) => Number(o.value)),
+        );
         for (const option of coverage.options) option.selected = row.pages.includes(Number(option.value));
       };
       source.append(element("small", "Coverage"), coverage);
@@ -206,8 +223,10 @@ function renderRows(focusIndex) {
       input.readOnly = locked;
       if (data.numeric.includes(key)) input.inputMode = "decimal";
       const refs = detail?.evidence.fields?.[key] ?? [];
-      input.onfocus = () => followEvidence(refs.find(n => pagesOf(row).includes(n)) ?? row.page);
-      input.oninput = () => { row[key] = input.value || null; };
+      input.onfocus = () => followEvidence(refs.find((n) => pagesOf(row).includes(n)) ?? row.page);
+      input.oninput = () => {
+        row[key] = input.value || null;
+      };
       const cell = tr.insertCell();
       cell.append(input);
       for (const n of refs) cell.append(evidence(n));
@@ -218,41 +237,78 @@ function renderRows(focusIndex) {
       actions.className = "rv-actions";
       for (const delta of [-1, 1]) {
         if (!rows[index + delta]) continue;
-        actions.append(button(delta < 0 ? "↑" : "↓", () => {
-          rows.splice(index, 1);
-          rows.splice(index + delta, 0, row);
-          renderRows(index + delta);
-        }, `Move ${label} ${delta < 0 ? "up" : "down"}`));
+        actions.append(
+          button(
+            delta < 0 ? "↑" : "↓",
+            () => {
+              rows.splice(index, 1);
+              rows.splice(index + delta, 0, row);
+              renderRows(index + delta);
+            },
+            `Move ${label} ${delta < 0 ? "up" : "down"}`,
+          ),
+        );
       }
-      actions.append(button("Split", () => {
-        const blank = Object.fromEntries(data.row_fields.map(field => [field, null]));
-        row.parents ??= row.id ? [row.id] : [];
-        rows.splice(index + 1, 0, {...blank, page: row.page, pages: [...pagesOf(row)], parents: [...row.parents]});
-        renderRows(index + 1);
-      }, `Split ${label}`));
-      if (index > 0) actions.append(button("Merge up", () => {
-        if (!confirm("Keep the preceding row's values and fill only its empty cells from this row? Check quantities and amounts manually.")) return;
-        const previous = rows[index - 1];
-        assignPages(previous, [...pagesOf(previous), ...pagesOf(row)]);
-        previous.parents = [...new Set([
-          ...(previous.parents ?? (previous.id ? [previous.id] : [])),
-          ...(row.parents ?? (row.id ? [row.id] : [])),
-        ])];
-        previous.id ??= row.id;
-        for (const key of data.row_fields) previous[key] ??= row[key] ?? null;
-        rows.splice(index, 1);
-        renderRows(index - 1);
-      }, `Merge ${label} into previous row`));
-      actions.append(button("Remove", () => {
-        rows.splice(index, 1);
-        renderRows(Math.min(index, rows.length - 1));
-      }, `Remove ${label}`));
+      actions.append(
+        button(
+          "Split",
+          () => {
+            const blank = Object.fromEntries(data.row_fields.map((field) => [field, null]));
+            row.parents ??= row.id ? [row.id] : [];
+            rows.splice(index + 1, 0, {
+              ...blank,
+              page: row.page,
+              pages: [...pagesOf(row)],
+              parents: [...row.parents],
+            });
+            renderRows(index + 1);
+          },
+          `Split ${label}`,
+        ),
+      );
+      if (index > 0)
+        actions.append(
+          button(
+            "Merge up",
+            () => {
+              if (
+                !confirm(
+                  "Keep the preceding row's values and fill only its empty cells from this row? Check quantities and amounts manually.",
+                )
+              )
+                return;
+              const previous = rows[index - 1];
+              assignPages(previous, [...pagesOf(previous), ...pagesOf(row)]);
+              previous.parents = [
+                ...new Set([
+                  ...(previous.parents ?? (previous.id ? [previous.id] : [])),
+                  ...(row.parents ?? (row.id ? [row.id] : [])),
+                ]),
+              ];
+              previous.id ??= row.id;
+              for (const key of data.row_fields) previous[key] ??= row[key] ?? null;
+              rows.splice(index, 1);
+              renderRows(index - 1);
+            },
+            `Merge ${label} into previous row`,
+          ),
+        );
+      actions.append(
+        button(
+          "Remove",
+          () => {
+            rows.splice(index, 1);
+            renderRows(Math.min(index, rows.length - 1));
+          },
+          `Remove ${label}`,
+        ),
+      );
     }
   });
   if (focusIndex != null) (body.rows[focusIndex]?.querySelector("input") ?? $("#add-row")).focus();
 }
 $("#add-row")?.addEventListener("click", () => {
-  const row = Object.fromEntries(data.row_fields.map(field => [field, null]));
+  const row = Object.fromEntries(data.row_fields.map((field) => [field, null]));
   row.page = data.pages.includes(current) ? current : data.pages[0];
   rows.push(row);
   renderRows(rows.length - 1);
@@ -284,7 +340,7 @@ function comparison() {
             match.size = Math.min(data.rows.length + 1, 5);
             match.setAttribute("aria-label", `Proposed row ${index + 1} corresponds to`);
             match.add(new Option("New row", "new"));
-            data.rows.forEach((saved, i) => match.add(new Option(`Saved row ${i + 1}`, saved.id)));
+            for (const [i, saved] of data.rows.entries()) match.add(new Option(`Saved row ${i + 1}`, saved.id));
             entry.append(element("small", "Select all saved parents (Ctrl for multiple), or New row."), match);
           }
           for (const field of data.row_fields) {
@@ -294,8 +350,7 @@ function comparison() {
         }
         if (!version.rows.length) cell.textContent = "—";
       } else {
-        const value = key === "DOC_TYPE" ? version.doc_type :
-          key === "issues" ? version.issues : version.headers[key];
+        const value = key === "DOC_TYPE" ? version.doc_type : key === "issues" ? version.issues : version.headers[key];
         cell.textContent = (Array.isArray(value) ? value.join("\n") : value) || "—";
         if (version.evidence[key]) cell.append(evidence(version.evidence[key]));
       }
@@ -306,17 +361,20 @@ function comparison() {
 if (data.candidate) comparison();
 
 const groups = copy(data.groups);
-const thumbs = new IntersectionObserver(entries => {
+const thumbs = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     if (!entry.isIntersecting) continue;
     const canvas = entry.target;
     thumbs.unobserve(canvas);
-    pdf.getPage(Number(canvas.dataset.page)).then(page => {
-      const viewport = page.getViewport({ scale: 180 / page.getViewport({ scale: 1 }).width });
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      return page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-    }).catch(() => canvas.remove());
+    pdf
+      .getPage(Number(canvas.dataset.page))
+      .then((page) => {
+        const viewport = page.getViewport({ scale: 180 / page.getViewport({ scale: 1 }).width });
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        return page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+      })
+      .catch(() => canvas.remove());
   }
 });
 
@@ -326,10 +384,13 @@ function renderGroups(focusPage) {
   editor.replaceChildren();
   groups.forEach((pages, i) => {
     const heading = element("h3", `Document ${i + 1}`);
-    if (data.can_edit && i > 0) heading.append(button("Merge with previous", () => {
-      groups[i - 1].push(...groups.splice(i, 1)[0]);
-      renderGroups(pages[0]);
-    }));
+    if (data.can_edit && i > 0)
+      heading.append(
+        button("Merge with previous", () => {
+          groups[i - 1].push(...groups.splice(i, 1)[0]);
+          renderGroups(pages[0]);
+        }),
+      );
     const list = element("div");
     list.className = "rv-pages";
     pages.forEach((number, j) => {
@@ -348,15 +409,28 @@ function renderGroups(focusPage) {
           const target = pages[j + delta] ? pages : groups[i + delta];
           if (!target) continue;
           const index = target === pages ? j + delta : delta < 0 ? target.length - 1 : 0;
-          tile.append(button(delta < 0 ? "←" : "→", () => {
-            [target[index], pages[j]] = [number, target[index]];
-            renderGroups(number);
-          }, `Move page ${number} ${delta < 0 ? "earlier" : "later"}`));
+          tile.append(
+            button(
+              delta < 0 ? "←" : "→",
+              () => {
+                [target[index], pages[j]] = [number, target[index]];
+                renderGroups(number);
+              },
+              `Move page ${number} ${delta < 0 ? "earlier" : "later"}`,
+            ),
+          );
         }
-        if (j > 0) tile.append(button("Split before", () => {
-          groups.splice(i + 1, 0, pages.splice(j));
-          renderGroups(number);
-        }, `Split before page ${number}`));
+        if (j > 0)
+          tile.append(
+            button(
+              "Split before",
+              () => {
+                groups.splice(i + 1, 0, pages.splice(j));
+                renderGroups(number);
+              },
+              `Split before page ${number}`,
+            ),
+          );
       }
       list.append(tile);
     });
@@ -382,12 +456,17 @@ function goToIssue(issue) {
   const pageMatch = message.match(/^page (\d+):/);
   if (rowMatch) {
     const row = data.rows[Number(rowMatch[1]) - 1];
-    const tr = [...body.rows].find(item => item.dataset.row === row?.id);
+    const tr = [...body.rows].find((item) => item.dataset.row === row?.id);
     const quantity = data.doc_type === "Invoice" ? "INVOICED_QUANTITY" : "ORDERED_QUANTITY";
-    const field = message.includes("discount percent") ? "DISCOUNT_PERCENT" :
-      message.includes("product") ? "DESCRIPTION" : message.includes("quantity")
-        ? [quantity, "UNIT_PRICE", "LINE_AMOUNT"].find(key => !row?.[key]) ?? quantity :
-        message.includes("amount") ? "LINE_AMOUNT" : "LINE_NUMBER";
+    const field = message.includes("discount percent")
+      ? "DISCOUNT_PERCENT"
+      : message.includes("product")
+        ? "DESCRIPTION"
+        : message.includes("quantity")
+          ? ([quantity, "UNIT_PRICE", "LINE_AMOUNT"].find((key) => !row?.[key]) ?? quantity)
+          : message.includes("amount")
+            ? "LINE_AMOUNT"
+            : "LINE_NUMBER";
     focusTarget(tr?.querySelector(`[aria-label$=" ${field}"]`) ?? $("#line-items"));
   } else if (message.includes("grouping") || message.includes("boundary") || message.includes("sequence")) {
     $("#page-editor").open = true;
@@ -404,10 +483,12 @@ function goToIssue(issue) {
   } else if (/line items?|row|currenc/.test(message)) {
     focusTarget($("#line-items"));
   } else {
-    const field = headerKeys().find(key => message.includes(key.toLowerCase().replaceAll("_", " ")))
-      ?? Object.entries({ po: "PO_NUMBER", vendor: "VENDOR_NAME", date: "DOC_DATE", total: "TOTAL_AMOUNT" })
-        .find(([word]) => message.includes(word))?.[1];
-    const page = data.pages.find(n => data.page_issues[n]?.includes(issue));
+    const field =
+      headerKeys().find((key) => message.includes(key.toLowerCase().replaceAll("_", " "))) ??
+      Object.entries({ po: "PO_NUMBER", vendor: "VENDOR_NAME", date: "DOC_DATE", total: "TOTAL_AMOUNT" }).find(
+        ([word]) => message.includes(word),
+      )?.[1];
+    const page = data.pages.find((n) => data.page_issues[n]?.includes(issue));
     showPage(page ?? data.evidence[field] ?? data.pages[0]);
     focusTarget(document.getElementById(`header-${field}`) ?? $("#pdf-scroll"));
   }
@@ -427,10 +508,16 @@ const issueNames = {
 };
 for (const issue of issues) {
   const item = element("li");
-  const label = issueNames[issue] ?? issue.replaceAll("_", " ").replace(/^./, c => c.toUpperCase())
-    .replace(/\bpo\b/i, "PO");
-  item.append(button(label, () => goToIssue(issue)),
-    element("small", blockers.includes(issue) ? " Blocks approval" : " From extraction · verify and explain"));
+  const label =
+    issueNames[issue] ??
+    issue
+      .replaceAll("_", " ")
+      .replace(/^./, (c) => c.toUpperCase())
+      .replace(/\bpo\b/i, "PO");
+  item.append(
+    button(label, () => goToIssue(issue)),
+    element("small", blockers.includes(issue) ? " Blocks approval" : " From extraction · verify and explain"),
+  );
   $("#issue-links").append(item);
 }
 const query = new URLSearchParams(location.search);
@@ -442,13 +529,21 @@ if (query.has("page")) showPage(Number(query.get("page")));
 
 form.querySelectorAll(".rv-audit").forEach((records, index) => {
   const { before, after } = data.history[index];
-  records.addEventListener("toggle", () => {
-    records.append(element("strong", "Before"), element("pre", JSON.stringify(before, null, 2)),
-      element("strong", "After"), element("pre", JSON.stringify(after, null, 2)));
-  }, { once: true });
+  records.addEventListener(
+    "toggle",
+    () => {
+      records.append(
+        element("strong", "Before"),
+        element("pre", JSON.stringify(before, null, 2)),
+        element("strong", "After"),
+        element("pre", JSON.stringify(after, null, 2)),
+      );
+    },
+    { once: true },
+  );
   if (!before?.headers || !after?.headers) return;
   const changes = element("ul");
-  const format = value => (Array.isArray(value) ? value.join(", ") : value) || "—";
+  const format = (value) => (Array.isArray(value) ? value.join(", ") : value) || "—";
   function change(field, prior, next) {
     if (format(prior) !== format(next)) {
       changes.append(element("li", `${field}: ${format(prior)} → ${format(next)}`));
@@ -459,13 +554,14 @@ form.querySelectorAll(".rv-audit").forEach((records, index) => {
   for (const key of new Set([...Object.keys(before.headers), ...Object.keys(after.headers)])) {
     change(key, before.headers[key], after.headers[key]);
   }
-  const previous = new Map(before.rows.map(row => [row.id, row]));
+  const previous = new Map(before.rows.map((row) => [row.id, row]));
   after.rows.forEach((row, i) => {
     const prior = previous.get(row.id);
     if (!prior) changes.append(element("li", `Added row ${i + 1}`));
-    else for (const field of ["page", ...data.row_fields]) {
-      change(`Row ${i + 1} ${field}`, prior[field], row[field]);
-    }
+    else
+      for (const field of ["page", ...data.row_fields]) {
+        change(`Row ${i + 1} ${field}`, prior[field], row[field]);
+      }
     previous.delete(row.id);
   });
   if (previous.size) changes.append(element("li", `Removed ${previous.size} prior row(s)`));
@@ -479,9 +575,16 @@ function groupsChanged() {
   return JSON.stringify(groups) !== JSON.stringify(data.groups);
 }
 let saved = false;
-window.addEventListener("beforeunload", event => {
-  if (!saved && data.can_edit && (note.value || type.value !== data.doc_type || valuesChanged() ||
-      groupsChanged() || form.querySelector(".rv-match option:checked"))) {
+window.addEventListener("beforeunload", (event) => {
+  if (
+    !saved &&
+    data.can_edit &&
+    (note.value ||
+      type.value !== data.doc_type ||
+      valuesChanged() ||
+      groupsChanged() ||
+      form.querySelector(".rv-match option:checked"))
+  ) {
     event.preventDefault();
     event.returnValue = true;
   }
@@ -494,7 +597,9 @@ async function submitReview(submitter) {
   form.inert = true;
   try {
     const response = await fetch(data.url, {
-      method: "POST", body: submission, redirect: "error",
+      method: "POST",
+      body: submission,
+      redirect: "error",
       headers: { Accept: "application/json", "X-Review-Workspace": "1" },
     });
     const result = response.headers.get("Content-Type")?.includes("application/json") ? await response.json() : {};
@@ -522,11 +627,11 @@ async function submitReview(submitter) {
 }
 
 // Do not let Enter in a grid cell trigger the first action (possibly Accept).
-form.addEventListener("keydown", event => {
+form.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && event.target.matches("input")) event.preventDefault();
 });
 note?.addEventListener("input", () => note.setCustomValidity(""));
-form.onsubmit = event => {
+form.onsubmit = (event) => {
   event.preventDefault();
   const action = event.submitter?.value;
   if (!data.can_edit || !action || form.inert) return;
@@ -541,7 +646,7 @@ form.onsubmit = event => {
   if (action === "accept") {
     const matches = [];
     for (const select of form.querySelectorAll(".rv-match")) {
-      const parents = [...select.selectedOptions].map(option => option.value);
+      const parents = [...select.selectedOptions].map((option) => option.value);
       if (!parents.length || (parents.length > 1 && parents.includes("new"))) {
         select.setCustomValidity("Choose saved parents or New row, not both.");
         select.reportValidity();
@@ -552,10 +657,11 @@ form.onsubmit = event => {
     }
     form.elements.correspondence.value = JSON.stringify(matches);
     const used = matches.flat();
-    const deleted = data.rows.filter(row => !used.includes(row.id));
-    form.elements.deleted.value = JSON.stringify(deleted.map(row => row.id));
+    const deleted = data.rows.filter((row) => !used.includes(row.id));
+    form.elements.deleted.value = JSON.stringify(deleted.map((row) => row.id));
     if (deleted.length) warnings.push(`Remove ${deleted.length} unmatched saved row(s)?`);
-    if (used.some((id, i) => id && used.indexOf(id) !== i)) warnings.push("Split repeated saved rows across the selected proposals?");
+    if (used.some((id, i) => id && used.indexOf(id) !== i))
+      warnings.push("Split repeated saved rows across the selected proposals?");
     warnings.push("Replace saved fields and rows with this proposal?");
   }
   if (action === "regroup") warnings.push("Re-extract changed groups and retire their current values?");
@@ -569,8 +675,8 @@ form.onsubmit = event => {
   if (warnings.length && !confirm(`${warnings.join("\n")}\nContinue?`)) return;
   const values = {};
   for (const key of headerKeys()) {
-    values[key] = key === "PO_NUMBER" ? (headers[key] ?? []).map(v => v.trim()).filter(Boolean)
-      : headers[key]?.trim() || null;
+    values[key] =
+      key === "PO_NUMBER" ? (headers[key] ?? []).map((v) => v.trim()).filter(Boolean) : headers[key]?.trim() || null;
   }
   form.elements.headers.value = JSON.stringify(values);
   form.elements.rows.value = JSON.stringify(rows);

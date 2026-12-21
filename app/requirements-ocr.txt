@@ -1,7 +1,8 @@
-# Optional bindings for Windows' installed English OCR capability (no model downloads).
-winrt-Windows.Foundation==3.2.1; sys_platform == "win32"
-winrt-Windows.Foundation.Collections==3.2.1; sys_platform == "win32"
-winrt-Windows.Globalization==3.2.1; sys_platform == "win32"
-winrt-Windows.Graphics.Imaging==3.2.1; sys_platform == "win32"
-winrt-Windows.Media.Ocr==3.2.1; sys_platform == "win32"
-winrt-Windows.Storage.Streams==3.2.1; sys_platform == "win32"
+# Optional Windows OCR extra. Generated from uv.lock by 'just requirements'. Do not edit.
+winrt-runtime==3.2.1 ; sys_platform == 'win32'
+winrt-windows-foundation-collections==3.2.1 ; sys_platform == 'win32'
+winrt-windows-foundation==3.2.1 ; sys_platform == 'win32'
+winrt-windows-globalization==3.2.1 ; sys_platform == 'win32'
+winrt-windows-graphics-imaging==3.2.1 ; sys_platform == 'win32'
+winrt-windows-media-ocr==3.2.1 ; sys_platform == 'win32'
+winrt-windows-storage-streams==3.2.1 ; sys_platform == 'win32'

@@ -6,7 +6,8 @@ Every suppression, allowlist and scope exclusion in the guardrails is listed her
 - A new `# noqa` / `# type: ignore` must name the specific code, carry a reason, and (if it is debt) be added below.
 - When you fix an item, delete its suppression **and** its line here in the same change.
 
-`just check` is the gate (see `justfile`). Coverage floor: **74.5%** (ratchet up only; see `pyproject.toml`).
+`just check` is the gate (see `justfile`). Coverage floor: **74.5%** project-wide (ratchet up only; see
+`pyproject.toml`) and **90%** of lines changed since the merge-base (`diff-coverage`; never lower).
 
 ## Debt: fix and remove
 
@@ -71,8 +72,14 @@ deptry `extend_exclude`, fixing violations as you go.
 
 - `app/documents/management/commands/suggest_synthetic.py`: validate the model's JSON response with a
   Pydantic v2 model (external boundary) instead of hand-written checks.
-- `app/requirements*.txt` duplicate `pyproject.toml` and are kept only because `recovery.py` lists them in
-  its backup manifest. Switch the manifest to `pyproject.toml` + `uv.lock`, then delete them.
+- `app/requirements*.txt` are now generated from `uv.lock` (`just requirements`; `just requirements-check` fails
+  on drift). They exist only because `recovery.py` lists them in its backup manifest: switch the manifest to
+  `pyproject.toml` + `uv.lock`, then delete them and both recipes.
+- `justfile` `coverage_bootstrap`: diff coverage starts at the guardrails commit, not the merge-base, because
+  `main` predates `app/` being tracked. It stops applying once `main` contains that commit; delete the variable
+  and its `if` line in `diff-coverage` after the guardrails PR merges.
+- The Edge end-to-end test (`test_browser.py`, `browser.cjs`) is opt-in (`LAB_BROWSER=1`) and does not run in
+  CI, so `review.js` behaviour is only covered by Biome's static checks. Run it in CI on headless Chromium.
 - Coverage: Linux CI does not run the Windows-only ACL branch in `lab_accounts` (~0.12pp), so the shared
   floor is 74.5% against 74.75% measured on Windows. Raise it as coverage improves.
 

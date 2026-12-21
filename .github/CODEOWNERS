@@ -11,3 +11,4 @@
 /.github/                    @chdiaz-msft
 /app/poc/settings/           @chdiaz-msft
 /app/documents/checks.py     @chdiaz-msft
+/app/biome.json              @chdiaz-msft
