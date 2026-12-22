@@ -8,17 +8,18 @@ cached, so a changed file now always arrives under a new URL.
 
 import hashlib
 import os
+from typing import ClassVar
 
 from django.contrib.staticfiles import finders
 from django.contrib.staticfiles.storage import StaticFilesStorage
 
 
 class FingerprintedStorage(StaticFilesStorage):
-    _hashes = {}
+    _hashes: ClassVar[dict[tuple[str, int], str]] = {}
 
-    def url(self, name):
+    def url(self, name: str | None) -> str:
         url = super().url(name)
-        path = finders.find(name)
+        path = finders.find(name) if name else None
         if not path:
             return url
         key = (path, os.stat(path).st_mtime_ns)

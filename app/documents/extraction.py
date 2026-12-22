@@ -9,6 +9,7 @@ from typing import Any, NotRequired, TypeAlias, TypedDict
 import pymupdf
 
 from . import orientation
+from .orientation import Orientation
 
 ROW_FIELDS = (
     "LINE_NUMBER",
@@ -69,14 +70,6 @@ PLACEHOLDERS = {
     "SEE BODY",
     "NOT APPLICABLE",
 }
-
-
-class Orientation(TypedDict):
-    """The clockwise quarter turn that shows a page upright, and how it was found."""
-
-    angle: int
-    method: str
-    certain: bool
 
 
 class Page(TypedDict):

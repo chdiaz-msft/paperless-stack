@@ -79,7 +79,7 @@ class Workflow(TestCase):
         self.assertContains(page, 'href="/static/base.css?v=')
 
     def test_review_regions_locate_values_on_source_pages(self) -> None:
-        review = self.client.get(reverse("review", args=[self.order.pk]), HTTP_ACCEPT="application/json").json()
+        review = self.client.get(reverse("review", args=[self.order.pk]), headers={"accept": "application/json"}).json()
         regions = self.client.get(review["regions_url"]).json()
         assert regions["headers"]["PO_NUMBER"]["000123-A"]["page"] == 1
         assert set(regions["rows"]) == {row["id"] for row in review["rows"]}
@@ -95,7 +95,7 @@ class Workflow(TestCase):
         if source.analysis[2]["method"] != "offline_ocr":
             self.skipTest("Optional English Windows OCR not installed")
         invoice = source.documents.get(pages=[2, 3])
-        review = self.client.get(reverse("review", args=[invoice.pk]), HTTP_ACCEPT="application/json").json()
+        review = self.client.get(reverse("review", args=[invoice.pk]), headers={"accept": "application/json"}).json()
         # Recorded at intake, so the viewer turns the page before any OCR at review time.
         assert review["orientation"] == {"3": 270}
 

@@ -1,7 +1,6 @@
 // Live intake progress: poll the worker's status while any source is queued or
 // processing, update it in place, and refresh a batch's section when a source finishes.
 (() => {
-  "use strict";
   const live = document.getElementById("intake-live");
   if (!live) return;
   const statusUrl = live.dataset.statusUrl;
@@ -9,8 +8,8 @@
   const FAST = 1000;
   const SLOW = 5000;
 
-  const pending = () => [...document.querySelectorAll("article[data-source]")]
-    .filter((item) => ACTIVE.has(item.dataset.state));
+  const pending = () =>
+    [...document.querySelectorAll("article[data-source]")].filter((item) => ACTIVE.has(item.dataset.state));
 
   function describe(info) {
     if (info.state !== "Processing") return info.state;
@@ -41,10 +40,13 @@
     const response = await fetch(location.href, { headers: { Accept: "text/html" }, cache: "no-store" });
     if (!response.ok) throw new Error(`Refresh failed: ${response.status}`);
     const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
-    const batches = new Set(ids.flatMap((id) =>
-      [...document.querySelectorAll(`article[data-source="${id}"]`)]
-        .map((article) => article.closest("section[data-batch]")?.dataset.batch)
-        .filter(Boolean)));
+    const batches = new Set(
+      ids.flatMap((id) =>
+        [...document.querySelectorAll(`article[data-source="${id}"]`)]
+          .map((article) => article.closest("section[data-batch]")?.dataset.batch)
+          .filter(Boolean),
+      ),
+    );
     for (const batch of batches) {
       const current = document.querySelector(`section[data-batch="${batch}"]`);
       const replacement = fresh.querySelector(`section[data-batch="${batch}"]`);
@@ -60,7 +62,8 @@
     try {
       const query = ids.map((id) => `id=${encodeURIComponent(id)}`).join("&");
       const response = await fetch(`${statusUrl}?${query}`, {
-        headers: { Accept: "application/json" }, cache: "no-store",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
       });
       if (!response.ok) throw new Error(`Status failed: ${response.status}`);
       const { sources } = await response.json();

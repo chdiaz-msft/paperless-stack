@@ -26,6 +26,7 @@ Split these into smaller functions; drop the noqa when each is under the default
 | `app/documents/processing.py` `_provenance` | PLR0913, PLR0917 |
 | `app/documents/processing.py` `prepare_lines` | C901, PLR0912, PLR0915 |
 | `app/documents/processing.py` `process_one` | C901 |
+| `app/documents/regions.py` `locate` | C901 |
 | `app/documents/sync.py` `_project` | C901, PLR0912, PLR0915 |
 | `app/documents/views.py` `edit` | C901, PLR0912, PLR0915 |
 | `app/documents/views.py` `review` | C901, PLR0911, PLR0912 |
@@ -95,7 +96,8 @@ deptry `extend_exclude`, fixing violations as you go.
 | `pyproject.toml` deptry | tests excluded; `DEP002` ignores `psycopg` | Tests use dev deps; psycopg is the Django DB driver (no import) |
 | `app/poc/settings/{dev,prod,test}.py` | `F403` | Settings modules extend `base` by star import |
 | `app/poc/settings/test.py` | `S105` | Fixed secret key for the test suite only |
-| `app/documents/extraction.py` | `PLC0415` (x4) | Optional Windows-only OCR import |
+| `app/documents/orientation.py` | `PLC0415` (x4) | Optional Windows-only OCR import |
+| `app/documents/tests/test_orientation.py`, `test_regions.py` | `F401`, `PLC0415` | `ocr_available()` probes the optional Windows-only OCR import |
 | `app/documents/apps.py` | `F401`, `PLC0415` | Importing `checks` in `ready()` registers system checks |
 | `app/documents/checks.py` | `ANN401` (x2) | Django's check-function signature (`**kwargs: Any`) |
 | `app/documents/paperless.py` | `ANN401` | Untrusted JSON; every caller validates its shape |

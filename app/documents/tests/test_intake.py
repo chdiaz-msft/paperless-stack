@@ -1,6 +1,5 @@
 import hashlib
 import json
-from collections.abc import Callable
 from datetime import timedelta
 from typing import Any, Never
 from unittest.mock import patch
@@ -172,7 +171,7 @@ class IntakeRecovery(TransactionTestCase):
         self.upload(self.data)
         original = extraction.analyze
 
-        def stale(_data: bytes, on_page: Callable[[int, int], None] | None = None) -> Never:
+        def stale(_data: bytes, **_options: object) -> Never:
             Source.objects.update(lease=timezone.now() - timedelta(seconds=1))
             with patch.object(extraction, "analyze", original):
                 assert process_one()

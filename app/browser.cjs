@@ -65,7 +65,7 @@ async function run() {
     await expect(po).toHaveValue("000123-A");
     await expect(price).toHaveValue("1.2345");
     // Focusing a field highlights the value where pdf.js renders it on its source page.
-    async function expectHighlight(text) {
+    const expectHighlight = async (text) => {
       const span = page.locator("#pdf-sheet .rv-text span").filter({ hasText: text }).first();
       await expect(span).toBeAttached();
       await expect(page.locator("#pdf-sheet .rv-mark")).toHaveCount(1);
@@ -75,7 +75,7 @@ async function run() {
       expect(mark.y < printed.y + printed.height && mark.y + mark.height > printed.y).toBe(true);
       expect(mark.x + mark.width).toBeGreaterThan(printed.x);
       expect(mark.x).toBeLessThan(printed.x + printed.width);
-    }
+    };
     await po.focus();
     await expect(page.locator("#pdf-status")).toContainText("Page 1");
     await expectHighlight("000123-A");
