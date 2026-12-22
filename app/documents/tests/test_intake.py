@@ -57,7 +57,10 @@ class Boundaries(SimpleTestCase):
             pdf.new_page()
             rotated, blank = extraction.analyze(pdf.tobytes())
         self.assertEqual((rotated["rotation"], rotated["method"]), (90, "embedded"))
+        # /Rotate 90 shows the horizontal text sideways; a further 270 shows it upright.
+        self.assertEqual(rotated["orientation"], {"angle": 270, "method": "text", "certain": True})
         self.assertEqual(blank["issues"], ["blank"])
+        self.assertIsNone(blank["orientation"])
 
 
 @override_settings(LAB_REPOSITORY_URL="")

@@ -6,6 +6,8 @@ from datetime import date
 
 import pymupdf
 
+from . import orientation
+
 
 ROW_FIELDS = (
     "LINE_NUMBER", "INTERNAL_PRODUCT_NUMBER", "VENDOR_ITEM_NUMBER", "DESCRIPTION",
@@ -56,32 +58,12 @@ def canonical_type(value):
     return _TITLES.get(value.strip().casefold(), "")
 
 
-def _offline_ocr(page):
-    """Use only the locally installed Windows English language capability."""
+def _read_scan(page):
+    """(orientation, text) of an image-only page, using only Windows' installed English OCR."""
     try:
-        from winrt.windows.globalization import Language
-        from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
-        from winrt.windows.media.ocr import OcrEngine
-        from winrt.windows.storage.streams import Buffer
+        return orientation.from_scan(page)
     except ImportError:
-        return ""
-    engine = OcrEngine.try_create_from_language(Language("en-US"))
-    if not engine:
-        return ""
-    rect = page.rect
-    scale = min(2, (OcrEngine.max_image_dimension - 1) / max(rect.width, rect.height))
-    matrix = pymupdf.Matrix(scale, scale)
-    if rect.width > rect.height:
-        matrix.prerotate(-90)
-    pixels = page.get_pixmap(matrix=matrix, colorspace=pymupdf.csGRAY)
-    buffer = Buffer(pixels.width * pixels.height)
-    buffer.length = buffer.capacity
-    memoryview(buffer)[:] = pixels.samples_mv
-    with SoftwareBitmap.create_copy_from_buffer(
-        buffer, BitmapPixelFormat.GRAY8, pixels.width, pixels.height
-    ) as bitmap:
-        result = engine.recognize_async(bitmap).get()
-        return "\n".join(line.text for line in result.lines).strip()
+        return None, ""
 
 
 def _verified_continuation(page, text):
@@ -173,22 +155,24 @@ def analyze(data: bytes, on_page=None):
             raise InvalidPDF("PDF exceeds 200 pages")
         for index in range(pdf.page_count):
             issues = []
-            rotation = None
+            rotation = upright = None
             method = "embedded"
             try:
                 page = pdf[index]
                 rotation = page.rotation
                 text = page.get_text().strip()
-                if not text:
+                if text:
+                    upright = orientation.from_text(page)
+                else:
                     method = "none"
                     if page.get_images():
                         issues.append("image_only")
                         try:
-                            text = _offline_ocr(page)
+                            upright, text = _read_scan(page)
                             if text:
                                 method = "offline_ocr"
-                                if page.rect.width > page.rect.height:
-                                    rotation = (rotation + 90) % 360
+                                if not upright["certain"]:
+                                    issues.append("orientation_uncertain")
                                 verified = _verified_continuation(page, text)
                                 if verified:
                                     text = verified
@@ -210,7 +194,7 @@ def analyze(data: bytes, on_page=None):
                 text = ""
                 issues.append("unreadable")
             pages.append({"text": text, "issues": issues, "rotation": rotation,
-                          "method": method if text else "none"})
+                          "orientation": upright, "method": method if text else "none"})
             if on_page:
                 on_page(index + 1, pdf.page_count)
     return pages

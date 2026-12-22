@@ -56,6 +56,35 @@ class Workflow(TestCase):
         response = self.client.get(reverse("original", args=[self.source.pk]))
         self.assertEqual(b"".join(response.streaming_content), self.data)
 
+    def test_static_urls_change_when_their_content_changes(self):
+        import hashlib
+        script = (settings.BASE_DIR / "documents" / "static" / "review.js").read_bytes()
+        fingerprint = hashlib.sha256(script).hexdigest()[:12]
+        page = self.client.get(reverse("review", args=[self.order.pk]))
+        self.assertContains(page, f'src="/static/review.js?v={fingerprint}"')
+        self.assertContains(page, 'href="/static/base.css?v=')
+
+    def test_review_regions_locate_values_on_source_pages(self):
+        review = self.client.get(reverse("review", args=[self.order.pk]), HTTP_ACCEPT="application/json").json()
+        regions = self.client.get(review["regions_url"]).json()
+        self.assertEqual(regions["headers"]["PO_NUMBER"]["000123-A"]["page"], 1)
+        self.assertEqual(set(regions["rows"]), {row["id"] for row in review["rows"]})
+        self.assertEqual(regions["orientation"], {})
+        self.assertEqual(review["orientation"], {})
+        self.client.force_login(User.objects.create_user("stranger"))
+        self.assertEqual(self.client.get(review["regions_url"]).status_code, 404)
+
+    def test_review_opens_a_sideways_scan_upright(self):
+        self.upload((FIXTURES / "supplier-b.pdf").read_bytes())
+        self.assertTrue(process_one())
+        source = Source.objects.exclude(pk=self.source.pk).get()
+        if source.analysis[2]["method"] != "offline_ocr":
+            self.skipTest("Optional English Windows OCR not installed")
+        invoice = source.documents.get(pages=[2, 3])
+        review = self.client.get(reverse("review", args=[invoice.pk]), HTTP_ACCEPT="application/json").json()
+        # Recorded at intake, so the viewer turns the page before any OCR at review time.
+        self.assertEqual(review["orientation"], {"3": 270})
+
     def test_review_rerun_stale_edits_and_link_replacement(self):
         doc = self.order
         rows = snapshot(doc)["rows"]
