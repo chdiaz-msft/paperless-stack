@@ -1,0 +1,29 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Document lab</title>
+    <link rel="stylesheet" href="{% static 'base.css' %}">
+  </head>
+  <body>
+    <nav aria-label="Main">
+      <a href="{% url 'search' %}" class="brand">Document lab</a>
+      {% if user.is_authenticated %}
+        <a href="{% url 'search' %}">Library</a>
+        <a href="{% url 'search' %}?state=Needs+review">Review queue</a>
+        <a href="{% url 'intake' %}">Batches</a>
+        <form method="post" action="{% url 'logout' %}">
+          {% csrf_token %}
+          {{ user.username }}
+          <button type="submit">Sign out</button>
+        </form>
+      {% endif %}
+    </nav>
+    <main>
+      {% for message in messages %}<p class="notice {{ message.tags }}" role="alert">{{ message }}</p>{% endfor %}
+      {% block content %}{% endblock %}
+    </main>
+  </body>
+</html>

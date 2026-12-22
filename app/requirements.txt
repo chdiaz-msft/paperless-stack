@@ -1,0 +1,31 @@
+# Generated from uv.lock by 'just requirements'. Do not edit.
+annotated-types==0.8.0
+asgiref==3.14.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+django==5.2.20
+flatbuffers==26.12.11
+idna==3.22
+networkx==3.6.1
+numpy==2.4.6
+onnxruntime==1.32.0
+packaging==26.4
+protobuf==7.37.1
+psutil==7.2.2
+psycopg==3.3.10
+psycopg-binary==3.3.10 ; implementation_name != 'pypy'
+pydantic==2.14.4
+pydantic-core==2.50.5
+pydantic-settings==2.16.4
+pymupdf==2.3
+pymupdf-layout==2.3
+pymupdf4llm==2.3
+python-dotenv==1.2.4
+pyyaml==6.0.5
+requests==2.34.2
+sqlparse==0.6.1
+tabulate==0.10.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+tzdata==2026.6 ; sys_platform == 'win32'
+urllib3==2.8.1

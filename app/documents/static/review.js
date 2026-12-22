@@ -1,0 +1,698 @@
+const $ = (selector) => document.querySelector(selector);
+const data = JSON.parse($("#review-data").textContent);
+const form = $("#review-form");
+const type = $("#doc-type");
+const note = $("#review-note");
+const copy = (value) => structuredClone(value);
+const groupingRequired = data.issues.includes("ambiguous_boundary");
+const locked = !data.can_edit || groupingRequired || Boolean(data.candidate);
+
+function element(tag, text) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function button(label, run, description) {
+  const node = element("button", label);
+  node.type = "button";
+  if (description) node.setAttribute("aria-label", description);
+  node.addEventListener("click", run);
+  return node;
+}
+
+const scroll = $("#pdf-scroll");
+const sheet = $("#pdf-sheet");
+const status = $("#pdf-status");
+const pageInput = $("#pdf-page");
+let pdfjs, pdf, rendering;
+let current = data.pages[0],
+  zoom = 1,
+  angle = 0,
+  renderId = 0;
+
+async function showPage(number = current) {
+  if (!Number.isInteger(number) || number < 1 || number > data.page_count) return;
+  if (current !== number) scroll.scrollTo(0, 0);
+  current = number;
+  pageInput.value = current;
+  $("#ocr-text").hidden = !data.ocr[current];
+  $("#ocr-text pre").textContent = data.ocr[current] ?? "";
+  $("#prev-page").disabled = current === 1;
+  $("#next-page").disabled = current === data.page_count;
+  if (!pdf) return;
+  const id = ++renderId;
+  rendering?.cancel();
+  status.textContent = `Loading page ${current}…`;
+  sheet.replaceChildren();
+  try {
+    const page = await pdf.getPage(number);
+    if (id !== renderId) return;
+    const rotation = (page.rotate + angle) % 360;
+    const unit = page.getViewport({ scale: 1, rotation });
+    const scale = (zoom * (scroll.clientWidth - 20)) / unit.width;
+    const viewport = page.getViewport({ scale, rotation });
+    const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(16000000 / (viewport.width * viewport.height)));
+    const canvas = element("canvas");
+    canvas.width = viewport.width * ratio;
+    canvas.height = viewport.height * ratio;
+    canvas.style.width = `${viewport.width}px`;
+    canvas.setAttribute("aria-label", `Source page ${number}`);
+    rendering = page.render({
+      canvasContext: canvas.getContext("2d"),
+      viewport,
+      transform: [ratio, 0, 0, ratio, 0, 0],
+    });
+    await rendering.promise;
+    if (id !== renderId) return;
+    const text = element("div");
+    text.className = "rv-text";
+    text.style.setProperty("--scale-factor", scale);
+    sheet.replaceChildren(canvas, text);
+    status.textContent = `Page ${number} · ${data.pages.includes(number) ? "Current document" : "Other group"}`;
+    const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport });
+    await layer.render();
+  } catch {
+    if (id === renderId)
+      status.textContent = sheet.firstChild
+        ? `Page ${number} · Text selection unavailable`
+        : "Cannot render page. Use Open PDF to inspect the source.";
+  }
+}
+
+function resize(factor) {
+  zoom = factor ? Math.min(4, Math.max(0.5, zoom * factor)) : 1;
+  $("#zoom-fit").textContent = zoom === 1 ? "Fit" : `${Math.round(zoom * 100)}%`;
+  showPage();
+}
+
+pageInput.onchange = () => showPage(pageInput.validity.valid && pageInput.value ? pageInput.valueAsNumber : current);
+$("#prev-page").onclick = () => showPage(current - 1);
+$("#next-page").onclick = () => showPage(current + 1);
+$("#zoom-out").onclick = () => resize(0.8);
+$("#zoom-fit").onclick = () => resize(0);
+$("#zoom-in").onclick = () => resize(1.25);
+$("#rotate").onclick = () => {
+  angle = (angle + 90) % 360;
+  showPage();
+};
+new ResizeObserver(() => showPage()).observe(scroll);
+
+function evidence(page) {
+  return button(`p. ${page}`, () => showPage(page), `View source page ${page}`);
+}
+
+function followEvidence(page) {
+  if (current !== page) showPage(page);
+}
+
+const headers = copy(data.headers);
+function headerKeys() {
+  return (data.required[type.value] ?? ["PO_NUMBER", "VENDOR_NAME", "DOC_DATE"]).filter((key) => key !== "DOC_TYPE");
+}
+
+function renderHeaders() {
+  const fields = $("#review-headers");
+  fields.replaceChildren();
+  const changed = type.value !== data.doc_type;
+  $("#type-notice").hidden = !changed;
+  const pending = changed || locked;
+  for (const btn of form.querySelectorAll('[value="save"], [value="approve"]')) btn.disabled = pending;
+  for (const control of form.querySelectorAll("#add-row, #review-rows select, #review-rows .rv-actions button")) {
+    control.disabled = !data.can_edit || pending;
+  }
+  for (const input of body.querySelectorAll("input")) input.readOnly = !data.can_edit || pending;
+  for (const key of headerKeys()) {
+    const block = element("div");
+    const label = element("label", key);
+    const multiline = key === "PO_NUMBER";
+    const input = element(multiline ? "textarea" : "input");
+    input.id = label.htmlFor = `header-${key}`;
+    if (key === "DOC_DATE") input.type = "date";
+    if (key === "TOTAL_AMOUNT") input.inputMode = "decimal";
+    input.value = multiline ? (headers[key] ?? []).join("\n") : (headers[key] ?? "");
+    input.readOnly = !data.can_edit || pending;
+    input.oninput = () => {
+      headers[key] = multiline ? input.value.split("\n") : input.value;
+    };
+    block.append(label);
+    const source = data.evidence[key];
+    if (source) {
+      block.append(evidence(source));
+      input.onfocus = () => followEvidence(source);
+    }
+    block.append(input);
+    if (multiline) {
+      block.append(element("small", "One PO per line. Remove a line to unlink it when saved."));
+      for (const link of data.po_links) {
+        const item = element("div");
+        item.append(element("small", `${link.key} · ${link.reviewed ? "Reviewed" : "Provisional"} · ${link.origin} `));
+        if (link.page) item.append(evidence(link.page));
+        block.append(item);
+      }
+    }
+    fields.append(block);
+  }
+}
+if (data.evidence.DOC_TYPE) type.before(evidence(data.evidence.DOC_TYPE));
+type.onchange = renderHeaders;
+
+const rows = copy(data.rows);
+const body = $("#review-rows tbody");
+function pagesOf(row) {
+  return row.pages ?? data.row_details[row.id]?.pages ?? [row.page];
+}
+
+function assignPages(row, selected) {
+  row.pages = data.pages.filter((n) => n === row.page || selected.includes(n));
+}
+
+function renderRows(focusIndex) {
+  body.replaceChildren();
+  $("#row-count").textContent = `(${rows.length})`;
+  rows.forEach((row, index) => {
+    const tr = body.insertRow();
+    tr.dataset.row = row.id ?? "";
+    const label = `Row ${index + 1}`;
+    const title = element("th", index + 1);
+    title.scope = "row";
+    tr.append(title);
+    const page = element("select");
+    page.setAttribute("aria-label", `${label} page`);
+    for (const n of data.pages) page.add(new Option(n, n));
+    page.value = row.page;
+    page.required = true;
+    page.disabled = locked;
+    page.onchange = () => {
+      const other = pagesOf(row).filter((n) => n !== row.page);
+      row.page = Number(page.value);
+      assignPages(row, other);
+      showPage(row.page);
+      renderRows(index);
+    };
+    const source = tr.insertCell();
+    source.append(
+      page,
+      button("View", () => showPage(row.page), `View ${label} source`),
+    );
+    if (data.pages.length > 1) {
+      const coverage = element("select");
+      coverage.multiple = true;
+      coverage.size = Math.min(3, data.pages.length);
+      coverage.disabled = locked;
+      coverage.setAttribute("aria-label", `${label} source pages`);
+      for (const n of data.pages) {
+        const option = new Option(`p. ${n}`, n, false, pagesOf(row).includes(n));
+        option.disabled = n === row.page;
+        coverage.add(option);
+      }
+      coverage.onchange = () => {
+        assignPages(
+          row,
+          [...coverage.selectedOptions].map((o) => Number(o.value)),
+        );
+        for (const option of coverage.options) option.selected = row.pages.includes(Number(option.value));
+      };
+      source.append(element("small", "Coverage"), coverage);
+    }
+    const detail = data.row_details[row.id];
+    for (const key of data.row_fields) {
+      const input = element("input");
+      input.setAttribute("aria-label", `${label} ${key}`);
+      input.value = row[key] ?? "";
+      input.readOnly = locked;
+      if (data.numeric.includes(key)) input.inputMode = "decimal";
+      const refs = detail?.evidence.fields?.[key] ?? [];
+      input.onfocus = () => followEvidence(refs.find((n) => pagesOf(row).includes(n)) ?? row.page);
+      input.oninput = () => {
+        row[key] = input.value || null;
+      };
+      const cell = tr.insertCell();
+      cell.append(input);
+      for (const n of refs) cell.append(evidence(n));
+      if (detail?.overrides.includes(key)) cell.append(element("small", "Corrected"));
+    }
+    if (!locked) {
+      const actions = tr.insertCell();
+      actions.className = "rv-actions";
+      for (const delta of [-1, 1]) {
+        if (!rows[index + delta]) continue;
+        actions.append(
+          button(
+            delta < 0 ? "↑" : "↓",
+            () => {
+              rows.splice(index, 1);
+              rows.splice(index + delta, 0, row);
+              renderRows(index + delta);
+            },
+            `Move ${label} ${delta < 0 ? "up" : "down"}`,
+          ),
+        );
+      }
+      actions.append(
+        button(
+          "Split",
+          () => {
+            const blank = Object.fromEntries(data.row_fields.map((field) => [field, null]));
+            row.parents ??= row.id ? [row.id] : [];
+            rows.splice(index + 1, 0, {
+              ...blank,
+              page: row.page,
+              pages: [...pagesOf(row)],
+              parents: [...row.parents],
+            });
+            renderRows(index + 1);
+          },
+          `Split ${label}`,
+        ),
+      );
+      if (index > 0)
+        actions.append(
+          button(
+            "Merge up",
+            () => {
+              if (
+                !confirm(
+                  "Keep the preceding row's values and fill only its empty cells from this row? Check quantities and amounts manually.",
+                )
+              )
+                return;
+              const previous = rows[index - 1];
+              assignPages(previous, [...pagesOf(previous), ...pagesOf(row)]);
+              previous.parents = [
+                ...new Set([
+                  ...(previous.parents ?? (previous.id ? [previous.id] : [])),
+                  ...(row.parents ?? (row.id ? [row.id] : [])),
+                ]),
+              ];
+              previous.id ??= row.id;
+              for (const key of data.row_fields) previous[key] ??= row[key] ?? null;
+              rows.splice(index, 1);
+              renderRows(index - 1);
+            },
+            `Merge ${label} into previous row`,
+          ),
+        );
+      actions.append(
+        button(
+          "Remove",
+          () => {
+            rows.splice(index, 1);
+            renderRows(Math.min(index, rows.length - 1));
+          },
+          `Remove ${label}`,
+        ),
+      );
+    }
+  });
+  if (focusIndex != null) (body.rows[focusIndex]?.querySelector("input") ?? $("#add-row")).focus();
+}
+$("#add-row")?.addEventListener("click", () => {
+  const row = Object.fromEntries(data.row_fields.map((field) => [field, null]));
+  row.page = data.pages.includes(current) ? current : data.pages[0];
+  rows.push(row);
+  renderRows(rows.length - 1);
+});
+renderRows();
+renderHeaders();
+
+function comparison() {
+  const candidate = data.candidate;
+  const table = element("table");
+  const head = table.createTHead().insertRow();
+  for (const title of ["Field", "Saved", "Proposed"]) head.append(element("th", title));
+  const body = table.createTBody();
+  const fields = new Set([...Object.keys(data.headers), ...Object.keys(candidate.headers)]);
+  fields.delete("DOC_TYPE");
+  for (const key of ["DOC_TYPE", ...fields, "rows", "issues"]) {
+    const row = body.insertRow();
+    row.append(element("th", key));
+    for (const version of [data, candidate]) {
+      const cell = row.insertCell();
+      if (key === "rows") {
+        for (const [index, line] of version.rows.entries()) {
+          const entry = element("p");
+          entry.append(element("strong", `Row ${index + 1} `), evidence(line.page));
+          if (version === candidate && data.can_edit) {
+            const match = element("select");
+            match.className = "rv-match";
+            match.multiple = true;
+            match.size = Math.min(data.rows.length + 1, 5);
+            match.setAttribute("aria-label", `Proposed row ${index + 1} corresponds to`);
+            match.add(new Option("New row", "new"));
+            for (const [i, saved] of data.rows.entries()) match.add(new Option(`Saved row ${i + 1}`, saved.id));
+            entry.append(element("small", "Select all saved parents (Ctrl for multiple), or New row."), match);
+          }
+          for (const field of data.row_fields) {
+            if (line[field] != null) entry.append(element("div", `${field}: ${line[field]}`));
+          }
+          cell.append(entry);
+        }
+        if (!version.rows.length) cell.textContent = "—";
+      } else {
+        const value = key === "DOC_TYPE" ? version.doc_type : key === "issues" ? version.issues : version.headers[key];
+        cell.textContent = (Array.isArray(value) ? value.join("\n") : value) || "—";
+        if (version.evidence[key]) cell.append(evidence(version.evidence[key]));
+      }
+    }
+  }
+  $("#comparison").append(table);
+}
+if (data.candidate) comparison();
+
+const groups = copy(data.groups);
+const thumbs = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    const canvas = entry.target;
+    thumbs.unobserve(canvas);
+    pdf
+      .getPage(Number(canvas.dataset.page))
+      .then((page) => {
+        const viewport = page.getViewport({ scale: 180 / page.getViewport({ scale: 1 }).width });
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        return page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+      })
+      .catch(() => canvas.remove());
+  }
+});
+
+function renderGroups(focusPage) {
+  const editor = $("#groups");
+  thumbs.disconnect();
+  editor.replaceChildren();
+  groups.forEach((pages, i) => {
+    const heading = element("h3", `Document ${i + 1}`);
+    if (data.can_edit && i > 0)
+      heading.append(
+        button("Merge with previous", () => {
+          groups[i - 1].push(...groups.splice(i, 1)[0]);
+          renderGroups(pages[0]);
+        }),
+      );
+    const list = element("div");
+    list.className = "rv-pages";
+    pages.forEach((number, j) => {
+      const tile = element("div");
+      const view = button(`Page ${number}`, () => showPage(number));
+      view.id = `thumb-${number}`;
+      if (pdf) {
+        const canvas = element("canvas");
+        canvas.dataset.page = number;
+        view.prepend(canvas);
+        thumbs.observe(canvas);
+      }
+      tile.append(view);
+      if (data.can_edit) {
+        for (const delta of [-1, 1]) {
+          const target = pages[j + delta] ? pages : groups[i + delta];
+          if (!target) continue;
+          const index = target === pages ? j + delta : delta < 0 ? target.length - 1 : 0;
+          tile.append(
+            button(
+              delta < 0 ? "←" : "→",
+              () => {
+                [target[index], pages[j]] = [number, target[index]];
+                renderGroups(number);
+              },
+              `Move page ${number} ${delta < 0 ? "earlier" : "later"}`,
+            ),
+          );
+        }
+        if (j > 0)
+          tile.append(
+            button(
+              "Split before",
+              () => {
+                groups.splice(i + 1, 0, pages.splice(j));
+                renderGroups(number);
+              },
+              `Split before page ${number}`,
+            ),
+          );
+      }
+      list.append(tile);
+    });
+    editor.append(heading, list);
+  });
+  if (focusPage) $(`#thumb-${focusPage}`).focus();
+}
+$("#reset-groups")?.addEventListener("click", () => {
+  groups.splice(0, groups.length, ...copy(data.groups));
+  renderGroups();
+});
+renderGroups();
+
+function focusTarget(node) {
+  if (!node) return;
+  node.focus({ preventScroll: true });
+  node.scrollIntoView({ block: "center", inline: "center" });
+}
+
+function goToIssue(issue) {
+  const message = issue.toLowerCase().replaceAll("_", " ");
+  const rowMatch = message.match(/^row (\d+):/);
+  const pageMatch = message.match(/^page (\d+):/);
+  if (rowMatch) {
+    const row = data.rows[Number(rowMatch[1]) - 1];
+    const tr = [...body.rows].find((item) => item.dataset.row === row?.id);
+    const quantity = data.doc_type === "Invoice" ? "INVOICED_QUANTITY" : "ORDERED_QUANTITY";
+    const field = message.includes("discount percent")
+      ? "DISCOUNT_PERCENT"
+      : message.includes("product")
+        ? "DESCRIPTION"
+        : message.includes("quantity")
+          ? ([quantity, "UNIT_PRICE", "LINE_AMOUNT"].find((key) => !row?.[key]) ?? quantity)
+          : message.includes("amount")
+            ? "LINE_AMOUNT"
+            : "LINE_NUMBER";
+    focusTarget(tr?.querySelector(`[aria-label$=" ${field}"]`) ?? $("#line-items"));
+  } else if (message.includes("grouping") || message.includes("boundary") || message.includes("sequence")) {
+    $("#page-editor").open = true;
+    const page = pageMatch ? Number(pageMatch[1]) : data.pages[0];
+    showPage(page);
+    focusTarget($(`#thumb-${page}`));
+  } else if (pageMatch) {
+    showPage(Number(pageMatch[1]));
+    focusTarget(message.includes("line item") ? $("#line-items") : $("#pdf-scroll"));
+  } else if (message.includes("proposal")) {
+    focusTarget($("#proposal summary"));
+  } else if (message.includes("type")) {
+    focusTarget(type);
+  } else if (/line items?|row|currenc/.test(message)) {
+    focusTarget($("#line-items"));
+  } else {
+    const field =
+      headerKeys().find((key) => message.includes(key.toLowerCase().replaceAll("_", " "))) ??
+      Object.entries({ po: "PO_NUMBER", vendor: "VENDOR_NAME", date: "DOC_DATE", total: "TOTAL_AMOUNT" }).find(
+        ([word]) => message.includes(word),
+      )?.[1];
+    const page = data.pages.find((n) => data.page_issues[n]?.includes(issue));
+    showPage(page ?? data.evidence[field] ?? data.pages[0]);
+    focusTarget(document.getElementById(`header-${field}`) ?? $("#pdf-scroll"));
+  }
+}
+
+const blockers = data.eligibility.blockers;
+const issues = new Set([...blockers, ...data.issues]);
+const issueNames = {
+  ambiguous_boundary: "Confirm where this document starts and ends",
+  conflicting_po: "Check conflicting PO references",
+  placeholder_po: "Replace the placeholder PO number",
+  uncertain_row: "Check uncertain line items against the source",
+  handwriting_unverified: "Verify handwritten information on the original",
+  self_organization_not_vendor: "Enter the supplier, not the receiving organization",
+  ocr_unverified: "Verify OCR text against the original",
+  unknown_type: "Choose a document type and rerun extraction",
+};
+for (const issue of issues) {
+  const item = element("li");
+  const label =
+    issueNames[issue] ??
+    issue
+      .replaceAll("_", " ")
+      .replace(/^./, (c) => c.toUpperCase())
+      .replace(/\bpo\b/i, "PO");
+  item.append(
+    button(label, () => goToIssue(issue)),
+    element("small", blockers.includes(issue) ? " Blocks approval" : " From extraction · verify and explain"),
+  );
+  $("#issue-links").append(item);
+}
+const query = new URLSearchParams(location.search);
+if (issues.has(query.get("issue"))) goToIssue(query.get("issue"));
+else if (query.has("grouping")) goToIssue("grouping");
+else if (query.has("row")) goToIssue(`Row ${Number(query.get("row"))}:`);
+else if (query.has("field")) goToIssue(query.get("field"));
+if (query.has("page")) showPage(Number(query.get("page")));
+
+form.querySelectorAll(".rv-audit").forEach((records, index) => {
+  const { before, after } = data.history[index];
+  records.addEventListener(
+    "toggle",
+    () => {
+      records.append(
+        element("strong", "Before"),
+        element("pre", JSON.stringify(before, null, 2)),
+        element("strong", "After"),
+        element("pre", JSON.stringify(after, null, 2)),
+      );
+    },
+    { once: true },
+  );
+  if (!before?.headers || !after?.headers) return;
+  const changes = element("ul");
+  const format = (value) => (Array.isArray(value) ? value.join(", ") : value) || "—";
+  function change(field, prior, next) {
+    if (format(prior) !== format(next)) {
+      changes.append(element("li", `${field}: ${format(prior)} → ${format(next)}`));
+    }
+  }
+  change("Type", before.doc_type, after.doc_type);
+  change("Review", before.state, after.state);
+  for (const key of new Set([...Object.keys(before.headers), ...Object.keys(after.headers)])) {
+    change(key, before.headers[key], after.headers[key]);
+  }
+  const previous = new Map(before.rows.map((row) => [row.id, row]));
+  after.rows.forEach((row, i) => {
+    const prior = previous.get(row.id);
+    if (!prior) changes.append(element("li", `Added row ${i + 1}`));
+    else
+      for (const field of ["page", ...data.row_fields]) {
+        change(`Row ${i + 1} ${field}`, prior[field], row[field]);
+      }
+    previous.delete(row.id);
+  });
+  if (previous.size) changes.append(element("li", `Removed ${previous.size} prior row(s)`));
+  if (changes.childElementCount) records.before(changes);
+});
+
+function valuesChanged() {
+  return JSON.stringify(headers) !== JSON.stringify(data.headers) || JSON.stringify(rows) !== JSON.stringify(data.rows);
+}
+function groupsChanged() {
+  return JSON.stringify(groups) !== JSON.stringify(data.groups);
+}
+let saved = false;
+window.addEventListener("beforeunload", (event) => {
+  if (
+    !saved &&
+    data.can_edit &&
+    (note.value ||
+      type.value !== data.doc_type ||
+      valuesChanged() ||
+      groupsChanged() ||
+      form.querySelector(".rv-match option:checked"))
+  ) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+
+async function submitReview(submitter) {
+  const error = $("#review-error");
+  const submission = new FormData(form, submitter);
+  error.hidden = true;
+  form.inert = true;
+  try {
+    const response = await fetch(data.url, {
+      method: "POST",
+      body: submission,
+      redirect: "error",
+      headers: { Accept: "application/json", "X-Review-Workspace": "1" },
+    });
+    const result = response.headers.get("Content-Type")?.includes("application/json") ? await response.json() : {};
+    if (response.ok && result.url) {
+      saved = true;
+      location.replace(result.url);
+      return;
+    }
+    error.textContent = `${result.error ?? "Cannot save. Check your access and session."} Your edits remain here. `;
+    if (response.status === 409) {
+      const link = element("a", "Open latest version in a new tab to compare and reapply edits");
+      link.href = result.url ?? data.url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      error.append(link);
+    } else if (response.status === 400 && result.error) {
+      error.append(button("Check details", () => goToIssue(result.error)));
+    }
+  } catch {
+    error.textContent = "Save not confirmed. Your edits remain here. Check the latest revision before retrying.";
+  }
+  form.inert = false;
+  error.hidden = false;
+  focusTarget(error);
+}
+
+// Do not let Enter in a grid cell trigger the first action (possibly Accept).
+form.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && event.target.matches("input")) event.preventDefault();
+});
+note?.addEventListener("input", () => note.setCustomValidity(""));
+form.onsubmit = (event) => {
+  event.preventDefault();
+  const action = event.submitter?.value;
+  if (!data.can_edit || !action || form.inert) return;
+  if (["save", "approve"].includes(action) && type.value !== data.doc_type) return;
+  if ((action === "regroup" || (action === "approve" && data.issues.length)) && !note.value.trim()) {
+    note.setCustomValidity("Enter a review note before continuing.");
+    note.reportValidity();
+    note.setCustomValidity("");
+    return;
+  }
+  const warnings = [];
+  if (action === "accept") {
+    const matches = [];
+    for (const select of form.querySelectorAll(".rv-match")) {
+      const parents = [...select.selectedOptions].map((option) => option.value);
+      if (!parents.length || (parents.length > 1 && parents.includes("new"))) {
+        select.setCustomValidity("Choose saved parents or New row, not both.");
+        select.reportValidity();
+        select.setCustomValidity("");
+        return;
+      }
+      matches.push(parents[0] === "new" ? null : parents);
+    }
+    form.elements.correspondence.value = JSON.stringify(matches);
+    const used = matches.flat();
+    const deleted = data.rows.filter((row) => !used.includes(row.id));
+    form.elements.deleted.value = JSON.stringify(deleted.map((row) => row.id));
+    if (deleted.length) warnings.push(`Remove ${deleted.length} unmatched saved row(s)?`);
+    if (used.some((id, i) => id && used.indexOf(id) !== i))
+      warnings.push("Split repeated saved rows across the selected proposals?");
+    warnings.push("Replace saved fields and rows with this proposal?");
+  }
+  if (action === "regroup") warnings.push("Re-extract changed groups and retire their current values?");
+  if (action !== "rerun" && type.value !== data.doc_type) warnings.push("Your type selection will not be applied.");
+  if (!["save", "approve"].includes(action) && valuesChanged()) {
+    warnings.push("Unsaved edits to fields and rows will be lost.");
+  }
+  if (action !== "regroup" && groupsChanged()) {
+    warnings.push("Unapplied page changes will be lost.");
+  }
+  if (warnings.length && !confirm(`${warnings.join("\n")}\nContinue?`)) return;
+  const values = {};
+  for (const key of headerKeys()) {
+    values[key] =
+      key === "PO_NUMBER" ? (headers[key] ?? []).map((v) => v.trim()).filter(Boolean) : headers[key]?.trim() || null;
+  }
+  form.elements.headers.value = JSON.stringify(values);
+  form.elements.rows.value = JSON.stringify(rows);
+  form.elements.groups.value = JSON.stringify(groups);
+  submitReview(event.submitter);
+};
+
+async function loadPdf() {
+  try {
+    pdfjs = await import("/static/pdfjs/build/pdf.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = "/static/pdfjs/build/pdf.worker.mjs";
+    pdf = await pdfjs.getDocument({ url: data.pdf_url, isEvalSupported: false }).promise;
+    showPage();
+    renderGroups();
+  } catch {
+    status.textContent = "PDF unavailable. Try Open PDF to view the source.";
+  }
+}
+loadPdf();

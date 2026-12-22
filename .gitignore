@@ -13,3 +13,23 @@
 /ollama/models/
 /open-webui/data/
 /dozzle/data/
+/phase1/.local/
+/phase1/__pycache__/
+/phase1/tests/__pycache__/
+/pacoa-notes
+/app/.local/
+/app/.venv/
+/app/node_modules/
+/app/**/__pycache__/
+
+# Python tooling
+/.venv/
+.coverage
+coverage.xml
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+__pycache__/
+.audit-requirements.txt
+.import_linter_cache/

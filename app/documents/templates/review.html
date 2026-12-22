@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% load static %}
+{% block content %}
+  <link rel="stylesheet" href="{% static 'review.css' %}">
+  <div id="review">
+    <div class="rv-heading">
+      <div>
+        <a href="{% url 'search' %}">← Documents</a>
+        <h1>{{ payload.filename }}</h1>
+        <span>Document {{ payload.id }} · Revision {{ payload.revision }} · Source pages {{ payload.pages|join:", " }}</span>
+      </div>
+      <div class="rv-tools">
+        <strong class="rv-tag">{{ payload.state }}</strong>
+        <span>Repository sync: {{ payload.sync_state }}</span>
+        {% if not payload.can_edit %}<strong>Read only</strong>{% endif %}
+      </div>
+    </div>
+    <noscript>Enable JavaScript to view and review this document.</noscript>
+    <div class="rv-layout">
+      <section class="rv-source" aria-label="Source PDF">
+        <div class="rv-tools">
+          <button type="button" id="prev-page" aria-label="Previous page">←</button>
+          <label>
+            Page
+            <input id="pdf-page"
+                   type="number"
+                   min="1"
+                   max="{{ payload.page_count }}"
+                   value="{{ payload.pages.0 }}">
+          </label>
+          <span>of {{ payload.page_count }}</span>
+          <button type="button" id="next-page" aria-label="Next page">→</button>
+          <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+          <button type="button" id="zoom-fit" title="Fit width">Fit</button>
+          <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+          <button type="button" id="rotate" aria-label="Rotate clockwise">↻</button>
+          <a href="{{ payload.pdf_url }}" target="_blank" rel="noopener">Open PDF ↗</a>
+          {% if "ambiguous_boundary" not in payload.issues %}
+            <a href="?pdf=group" target="_blank" rel="noopener">Group PDF ↗</a>
+          {% endif %}
+        </div>
+        <div id="pdf-scroll" tabindex="0" role="region" aria-label="Page preview">
+          <div id="pdf-sheet"></div>
+        </div>
+        <small id="pdf-status" role="status">Loading PDF…</small>
+        <details id="ocr-text" hidden>
+          <summary>Selectable OCR · verify against original</summary>
+          {# djlint:off H020 #}{# review.js fills this with the page's OCR text #}<pre></pre>{# djlint:on #}
+        </details>
+      </section>
+      <form id="review-form" method="post" autocomplete="off">
+        {% csrf_token %}
+        <input type="hidden" name="revision" value="{{ payload.revision }}">
+        <input type="hidden"
+               name="source_revision"
+               value="{{ payload.source_revision }}">
+        <input type="hidden" name="headers">
+        <input type="hidden" name="rows">
+        <input type="hidden" name="deleted">
+        <input type="hidden" name="groups">
+        <input type="hidden" name="correspondence">
+        <div id="review-error" class="rv-error" tabindex="-1" role="alert" hidden></div>
+        <section>
+          <h2>Saved revision · {{ payload.state }}</h2>
+          {% if payload.eligibility.eligible %}
+            <p>Approved for local indexing.</p>
+          {% elif payload.eligibility.blockers %}
+            <p>Approval blocked. Correct the items below, then submit again.</p>
+          {% else %}
+            <p>Check against the original before approving for local indexing.</p>
+          {% endif %}
+          {% if payload.sync_state == "Failed" %}
+            <p class="rv-error">Repository sync failed: {{ payload.sync_error }}. Your local review is saved.</p>
+            {% if payload.can_edit and payload.can_retry %}
+              <button type="submit" name="action" value="retry_sync">Retry repository sync</button>
+            {% else %}
+              <p>Ask an operator to reconcile the repository before resubmitting.</p>
+            {% endif %}
+          {% elif payload.sync_state == "Pending" or payload.sync_state == "Running" %}
+            <p>Saved locally. Repository sync is {{ payload.sync_state|lower }}. Refresh to check progress.</p>
+          {% elif payload.sync_state == "Local only" or payload.sync_state == "Not published" %}
+            <small>This revision has not been sent to the repository.</small>
+          {% endif %}
+        </section>
+        {% if payload.issues or payload.eligibility.blockers %}
+          <section class="rv-issues">
+            <h2>Needs attention</h2>
+            <ul id="issue-links">
+            </ul>
+          </section>
+        {% endif %}
+        {% if payload.candidate %}
+          <details open id="proposal">
+            <summary>Compare rerun</summary>
+            <p>Accepting replaces saved values. Match each proposed row or mark it new. Unmatched saved rows remain in history only.</p>
+            <div id="comparison"></div>
+            {% if payload.can_edit %}
+              <div class="rv-tools">
+                <button type="submit" name="action" value="accept">Accept proposal</button>
+                <button type="submit" name="action" value="discard">Keep saved values</button>
+              </div>
+            {% endif %}
+          </details>
+        {% endif %}
+        <section>
+          <div class="rv-heading">
+            <h2>Document details</h2>
+            {% if payload.can_edit and not payload.candidate and "ambiguous_boundary" not in payload.issues %}<button type="submit" name="action" value="rerun">Rerun extraction</button>{% endif %}
+          </div>
+          <label for="doc-type">Document type</label>
+          <select id="doc-type"
+                  name="doc_type"
+                  {% if not payload.can_edit or payload.candidate or "ambiguous_boundary" in payload.issues %}disabled{% endif %}>
+            {% if payload.doc_type not in payload.types %}<option value="{{ payload.doc_type }}">{{ payload.doc_type|default:"Unclassified" }}</option>{% endif %}
+            {% for type in payload.types %}
+              <option {% if type == payload.doc_type %}selected{% endif %}>{{ type }}</option>
+            {% endfor %}
+          </select>
+          <small>All headers required to approve. Confidence unavailable. Check values against the source pages.</small>
+          <p id="type-notice"
+             role="status"
+             hidden>Rerun extraction for this type and compare the proposal before saving.</p>
+          <div id="review-headers"></div>
+        </section>
+        <section id="line-items"
+                 tabindex="-1"
+                 {% if payload.doc_type != "Purchase Order" and payload.doc_type != "Invoice" and not payload.rows %}hidden{% endif %}>
+          <div class="rv-heading">
+            <h2>Line items <span id="row-count"></span></h2>
+            {% if payload.can_edit %}<button id="add-row" type="button">+ Add row</button>{% endif %}
+          </div>
+          {% if payload.table %}
+            <p>
+              Currency: {{ payload.table.currency|default:"not established" }}.
+            {% for key, item in payload.table.adjustments.items %}{{ key }}: {{ item.value }} (p. {{ item.page }}). {% endfor %}</p>
+          {% endif %}
+          {% if payload.can_edit %}<small>Split inserts a blank row below. Enter quantities and amounts explicitly, using a decimal point. Set a primary page and include any continuation pages.</small>{% endif %}
+          <div class="rv-scroll" tabindex="0" role="region" aria-label="Line items">
+            <table id="review-rows">
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">Page</th>
+                  {% for field in payload.row_fields %}<th scope="col">{{ field }}</th>{% endfor %}
+                  {% if payload.can_edit %}<th scope="col">Actions</th>{% endif %}
+                </tr>
+              </thead>
+              <tbody>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        {% if payload.can_edit %}
+          <section>
+            <label for="review-note">Review note</label>
+            <textarea id="review-note" name="note" rows="2" aria-describedby="note-help"></textarea>
+            <small id="note-help">Required for page changes{% if payload.eligibility.requires_note %} and to explain how you resolved the issues before approval{% endif %}.</small>
+            {% if "ambiguous_boundary" not in payload.issues and not payload.candidate %}
+              <div class="rv-tools">
+                <button type="submit" name="action" value="save">Save changes</button>
+                <button type="submit" name="action" value="approve" class="rv-primary">Approve review</button>
+              </div>
+            {% endif %}
+          </section>
+        {% endif %}
+        <details id="page-editor"
+                 {% if "ambiguous_boundary" in payload.issues %}open{% endif %}>
+          <summary>Page groups · {{ payload.page_count }} pages · source revision {{ payload.source_revision }}</summary>
+          <p>Each group is a document. Select a thumbnail to inspect the original page. This document was grouped at revision {{ payload.grouping_revision }}.</p>
+          <div id="groups"></div>
+          {% if payload.can_edit %}
+            <p>Applying confirms the entire source, including uncertain groups. Changed documents, rows and PO links are superseded and re-extracted. Enter a reason in the review note above.</p>
+            <div class="rv-tools">
+              <button type="button" id="reset-groups">Reset groups</button>
+              <button type="submit" name="action" value="regroup">Apply groups</button>
+            </div>
+          {% endif %}
+        </details>
+        {% if payload.retired %}
+          <details id="superseded">
+            <summary>Superseded documents · {{ payload.retired|length }}</summary>
+            <p>Historical only. These rows and PO links are no longer current.</p>
+            {% for item in payload.retired %}
+              <details>
+                <summary>Grouping revision {{ item.revision }} · {{ item.doc_type|default:"Unclassified" }} · pp. {{ item.pages|join:", " }}</summary>
+                <p>{{ item.id }}</p>
+                <pre>{{ item.headers }}</pre>
+                {% for line in item.rows %}<pre>{{ line }}</pre>{% endfor %}
+              </details>
+            {% endfor %}
+          </details>
+        {% endif %}
+        <section>
+          <h2>Related documents</h2>
+          {% for item in payload.related %}<p><a href="{{ item.url }}">{{ item.title }}</a></p>
+{% empty %}<small>No related documents.</small>{% endfor %}
+  </section>
+  <details id="review-history">
+    <summary>Review history · {{ payload.history|length }}</summary>
+    {% for event in payload.history %}
+      <details>
+        <summary>{{ event.action }} · {{ event.actor }} · {{ event.time }}{% if event.after.revision %} · Revision {{ event.after.revision }}{% endif %}</summary>
+        {% if event.note %}<p>{{ event.note }}</p>{% endif %}
+        <details class="rv-audit">
+          <summary>Full before and after records</summary>
+        </details>
+      </details>
+{% empty %}<p>No changes yet.</p>{% endfor %}
+  </details>
+  </form>
+  </div>
+  </div>
+  {{ payload|json_script:"review-data" }}
+  <script type="module" src="{% static 'review.js' %}"></script>
+{% endblock %}

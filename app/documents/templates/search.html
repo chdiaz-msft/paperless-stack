@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% load static %}
+{% block content %}
+  <link rel="stylesheet" href="{% static 'search.css' %}">
+  <section class="library">
+    <header>
+      <h1>Documents</h1>
+      <a href="{% url 'intake' %}">Upload PDF</a>
+    </header>
+    <form method="get" action="{% url 'search' %}">
+      {% for field in filters %}
+        <div>
+          {{ field.label_tag }}
+          {{ field }}
+          {{ field.errors }}
+        </div>
+      {% endfor %}
+      <div class="actions">
+        <button type="submit">Search</button>
+        <a href="{% url 'search' %}">Clear</a>
+      </div>
+    </form>
+    {% if not filters.errors %}
+      <header>
+        <h2>{{ page.paginator.count }} document{{ page.paginator.count|pluralize }}</h2>
+        <div class="actions">
+          <a href="{% url 'export' %}{% querystring page=None format=None %}">Export all results (JSON)</a>
+          <a href="{% url 'export' %}{% querystring page=None format='csv' %}">Spreadsheet (CSV, all results)</a>
+        </div>
+      </header>
+      <small>CSV uses an apostrophe to keep values as text. Use JSON for original values and structured rows.</small>
+      {% if page %}
+        <div class="results">
+          <table>
+            <thead>
+              <tr>
+                <th>Document / PDF</th>
+                <th>PO references</th>
+                <th>Vendor</th>
+                <th>Date</th>
+                <th>Amount</th>
+                <th>Status / review</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for doc in page %}
+                {% url 'review' doc.pk as workspace %}
+                <tr>
+                  <td>
+                    <a href="{{ workspace }}">
+                      {{ doc.doc_type|default:"Unclassified" }}
+                      {% firstof doc.headers.DOC_ID doc.headers.BOL_NUMBER doc.headers.SHIPMENT_NO %}
+                    </a>
+                    <small>{{ doc.source.filename }} · Preview:
+                      {% for number in doc.pages %}
+                        <a href="{{ workspace }}?page={{ number }}">p. {{ number }}</a>
+                      {% endfor %}
+                    </small>
+                    <small>
+                      <a href="{{ workspace }}?grouping=1">Page grouping</a>
+                      {% for row in doc.matching_rows %}
+                        · <a href="{{ workspace }}?row={{ row.position }}">Row {{ row.position }}</a>
+                      {% endfor %}
+                    </small>
+                  </td>
+                  <td>
+                    {% for link in doc.links.all %}
+                      {% if link.matched %}<span class="match">Match</span>{% endif %}
+                      <a href="{% url 'search' %}?po={{ link.key|urlencode }}&amp;mode=exact">{{ link.key }}</a>
+                      {% if doc.state != "Indexed" or not link.reviewed %}<strong>Provisional</strong>{% endif %}<br>
+              {% empty %}No reference{% endfor %}
+              <small><a href="{{ workspace }}?field=PO_NUMBER">Check PO field</a></small>
+                </td>
+                <td>{{ doc.vendor|default:"—" }}</td>
+                <td>{{ doc.doc_date|date:"Y-m-d"|default:"—" }}</td>
+                <td>{% if doc.headers.TOTAL_AMOUNT != None %}{{ doc.headers.TOTAL_AMOUNT }}{% else %}{{ doc.total_amount|default_if_none:"—" }}{% endif %}</td>
+                <td>
+                  {{ doc.state }}
+                  {% if doc.has_proposal %}<strong>Proposal pending</strong>{% endif %}
+                  <small>Source: {{ doc.source.state }} · Sync: {{ doc.sync_state }}</small>
+                  {% for issue in doc.issues %}
+                    <div class="issue">
+                      <a href="{{ workspace }}?issue={{ issue|urlencode:'' }}">{{ issue }}</a>
+                      <a href="{% querystring issue=issue page=None %}"
+                         aria-label="Filter by issue: {{ issue }}">Filter</a>
+                    </div>
+                  {% endfor %}
+                </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if page.has_other_pages %}
+          <nav aria-label="Search results">
+            {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}
+            Page {{ page.number }} of {{ page.paginator.num_pages }}
+            {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+          </nav>
+        {% endif %}
+      {% else %}
+        <p>No matching documents. Change the filters or <a href="{% url 'intake' %}">upload a PDF</a>.</p>
+      {% endif %}
+    {% endif %}
+  </section>
+{% endblock %}
