@@ -35,12 +35,12 @@ class TextLayerTests(TestCase):
                 with self.subTest(text=text_turn, page=page_turn), pymupdf.open() as pdf:
                     page = pdf.new_page()
                     for line in range(3):
-                        page.insert_text((300 + 20 * line, 400 + 20 * line), "Purchase order 000123-A",
-                                         rotate=text_turn)
+                        page.insert_text(
+                            (300 + 20 * line, 400 + 20 * line), "Purchase order 000123-A", rotate=text_turn
+                        )
                     page.set_rotation(page_turn)
                     found = from_text(page)
-                    self.assertEqual(found, {"angle": (text_turn - page_turn) % 360,
-                                             "method": "text", "certain": True})
+                    self.assertEqual(found, {"angle": (text_turn - page_turn) % 360, "method": "text", "certain": True})
 
     def test_upright_landscape_page_is_not_turned(self):
         with pymupdf.open() as pdf:

@@ -1,0 +1,37 @@
+[importlinter]
+root_packages =
+    documents
+    poc
+include_external_packages = False
+
+# HackSoft Django Styleguide layering for the documents app:
+#   entry points (commands, views) -> services/selectors -> adapters -> models.
+# ":" siblings may import each other; "|" siblings must stay independent.
+[importlinter:contract:documents-layers]
+name = documents: views -> services/selectors -> models
+type = layers
+layers =
+    documents.management
+    documents.views : documents.search
+    documents.processing | documents.sync
+    documents.access
+    documents.extraction | documents.paperless | documents.repositories
+    documents.models
+    documents.types
+
+# Apps never reach into project configuration (settings are read via django.conf).
+[importlinter:contract:apps-not-project]
+name = Django apps do not import the poc project package
+type = forbidden
+source_modules =
+    documents
+forbidden_modules =
+    poc
+
+# Independence between Django apps: add each new app here. With a single app
+# the contract is trivially satisfied; it exists so new apps start isolated.
+[importlinter:contract:app-independence]
+name = Django apps are independent of each other
+type = independence
+modules =
+    documents

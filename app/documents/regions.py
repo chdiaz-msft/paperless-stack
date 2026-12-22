@@ -28,12 +28,25 @@ import pymupdf
 from . import extraction, orientation
 
 _COLUMNS = {
-    "LINE_NUMBER": 0, "INTERNAL_PRODUCT_NUMBER": 1, "VENDOR_ITEM_NUMBER": 2,
-    "ORDERED_QUANTITY": 3, "INVOICED_QUANTITY": 3, "UOM": 4, "UNIT_PRICE": 5,
-    "DISCOUNT_PERCENT": 6, "DISCOUNT_AMOUNT": 6, "LINE_AMOUNT": 7,
+    "LINE_NUMBER": 0,
+    "INTERNAL_PRODUCT_NUMBER": 1,
+    "VENDOR_ITEM_NUMBER": 2,
+    "ORDERED_QUANTITY": 3,
+    "INVOICED_QUANTITY": 3,
+    "UOM": 4,
+    "UNIT_PRICE": 5,
+    "DISCOUNT_PERCENT": 6,
+    "DISCOUNT_AMOUNT": 6,
+    "LINE_AMOUNT": 7,
 }
 NUMBERS = {key for key in extraction.ROW_FIELDS if key.endswith("_QUANTITY")} | {
-    "UNIT_PRICE", "LINE_AMOUNT", "DISCOUNT_AMOUNT", "DISCOUNT_PERCENT", "LINE_WEIGHT", "TOTAL_AMOUNT"}
+    "UNIT_PRICE",
+    "LINE_AMOUNT",
+    "DISCOUNT_AMOUNT",
+    "DISCOUNT_PERCENT",
+    "LINE_WEIGHT",
+    "TOTAL_AMOUNT",
+}
 _MOST = 3  # More printed copies than this is not a location.
 
 
@@ -47,11 +60,15 @@ def _round(rect):
 
 def _union(rects):
     rects = [r for r in rects if r]
-    return [min(r[0] for r in rects), min(r[1] for r in rects),
-            max(r[2] for r in rects), max(r[3] for r in rects)] if rects else None
+    return (
+        [min(r[0] for r in rects), min(r[1] for r in rects), max(r[2] for r in rects), max(r[3] for r in rects)]
+        if rects
+        else None
+    )
 
 
 # --- Text-layer pages ---------------------------------------------------------
+
 
 def _lines(page):
     """Each text line, in extraction order, with one bounding box per character."""
@@ -84,10 +101,10 @@ def _label(text):
 
 def _labelled(lines, key, value):
     """The value on its labelled line; the whole value part if one such line holds a normalised value."""
-    candidates = [(line, offset) for line in lines
-                  for found, offset in [_label(line[0])] if found == key]
-    exact = [(line, line[0].find(value, offset)) for line, offset in candidates
-             if value and line[0].find(value, offset) >= 0]
+    candidates = [(line, offset) for line in lines for found, offset in [_label(line[0])] if found == key]
+    exact = [
+        (line, line[0].find(value, offset)) for line, offset in candidates if value and line[0].find(value, offset) >= 0
+    ]
     if len(exact) == 1:
         line, at = exact[0]
         return _box(line, at, at + len(value))
@@ -123,8 +140,11 @@ def _text_row(lines, row):
     for index, line in enumerate(lines):
         ranges = _cells(line[0])
         parts = [line[0][a:b].strip() for a, b in ranges]
-        if (len(parts) == 8 and parts[0] == (row.get("LINE_NUMBER") or "").strip()
-                and parts[1] == (row.get("INTERNAL_PRODUCT_NUMBER") or "").strip()):
+        if (
+            len(parts) == 8
+            and parts[0] == (row.get("LINE_NUMBER") or "").strip()
+            and parts[1] == (row.get("INTERNAL_PRODUCT_NUMBER") or "").strip()
+        ):
             matches.append((index, ranges))
     if len(matches) != 1:
         return None
@@ -132,8 +152,7 @@ def _text_row(lines, row):
     line = lines[index]
     cells = {key: _box(line, *ranges[column]) for key, column in _COLUMNS.items() if row.get(key)}
     after = lines[index + 1] if index + 1 < len(lines) else None
-    if (after and "|" not in after[0] and ":" not in after[0]
-            and not after[0].strip().casefold().startswith("subtotal")):
+    if after and "|" not in after[0] and ":" not in after[0] and not after[0].strip().casefold().startswith("subtotal"):
         cells["DESCRIPTION"] = _box(after)
     if row.get("CURRENCY"):
         cells["CURRENCY"] = _labelled(lines, "CURRENCY", row["CURRENCY"])
@@ -187,8 +206,7 @@ def _read(page, hint, angle=None):
     for angle in (0, 90, 270, 180):
         words = _recognize(page, angle)
         found = [_compact(word[0]) for word in words]
-        score = (sum(token in expected for token in found) if expected
-                 else sum(len(token) >= 3 for token in found))
+        score = sum(token in expected for token in found) if expected else sum(len(token) >= 3 for token in found)
         if score > best[0]:
             best = (score, angle, words)
     return best[1], best[2]
@@ -227,10 +245,21 @@ def _date_forms(value):
         return set()
     month = day.strftime("%b").upper()
     d, m, y, yy = day.day, day.month, day.year, day.strftime("%y")
-    forms = {f"{d:02d}{month}{yy}", f"{d}{month}{yy}", f"{d:02d}{month}{y}", f"{d}{month}{y}",
-             f"{month}{d}{y}", f"{month}{d:02d}{y}", f"{month}{d}{yy}",
-             f"{m:02d}{d:02d}{yy}", f"{m}{d}{yy}", f"{m:02d}{d:02d}{y}", f"{m}{d}{y}",
-             f"{d:02d}{m:02d}{y}", f"{y}{m:02d}{d:02d}"}
+    forms = {
+        f"{d:02d}{month}{yy}",
+        f"{d}{month}{yy}",
+        f"{d:02d}{month}{y}",
+        f"{d}{month}{y}",
+        f"{month}{d}{y}",
+        f"{month}{d:02d}{y}",
+        f"{month}{d}{yy}",
+        f"{m:02d}{d:02d}{yy}",
+        f"{m}{d}{yy}",
+        f"{m:02d}{d:02d}{y}",
+        f"{m}{d}{y}",
+        f"{d:02d}{m:02d}{y}",
+        f"{y}{m:02d}{d:02d}",
+    }
     return {_compact(form) for form in forms}
 
 
@@ -254,7 +283,7 @@ def _find(words, key, value):
                 break
             joined += _compact(words[end][0])
             if joined in forms:
-                matches.append(_round(_union([w[3] for w in words[start:end + 1]])))
+                matches.append(_round(_union([w[3] for w in words[start : end + 1]])))
                 break
             if not any(form.startswith(joined) for form in forms):
                 break
@@ -273,8 +302,9 @@ def _band(words, anchor):
     """Words on the same printed row as the anchor word, in upright coordinates."""
     top, bottom = anchor[2][1], anchor[2][3]
     slack = (bottom - top) * 0.6
-    return sorted((w for w in words if top - slack <= (w[2][1] + w[2][3]) / 2 <= bottom + slack),
-                  key=lambda w: (w[1], w[2][0]))
+    return sorted(
+        (w for w in words if top - slack <= (w[2][1] + w[2][3]) / 2 <= bottom + slack), key=lambda w: (w[1], w[2][0])
+    )
 
 
 def _ocr_row(words, row):
@@ -296,6 +326,7 @@ def _ocr_row(words, row):
 
 
 # --- Entry point --------------------------------------------------------------
+
 
 def locate(data, analysis, current, source_key=""):
     """Regions for a review snapshot.
@@ -344,8 +375,9 @@ def locate(data, analysis, current, source_key=""):
                     if not found:
                         continue
                     kind, page, content = found
-                    rects = (_text_header(page, content, key, item) if kind == "text"
-                             else _limit(_find(content, key, item)))
+                    rects = (
+                        _text_header(page, content, key, item) if kind == "text" else _limit(_find(content, key, item))
+                    )
                     if rects:
                         regions["headers"].setdefault(key, {})[item] = {"page": number, "rects": rects}
             for row in current.get("rows", []):

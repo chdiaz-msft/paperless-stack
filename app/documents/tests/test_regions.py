@@ -11,8 +11,13 @@ FIXTURES = Path(__file__).resolve().parents[3] / "phase1" / "fixtures"
 
 def snapshot(pages, numbers, **evidence):
     doc = extract(pages, numbers)
-    return {"pages": numbers, "headers": doc["headers"], "evidence": {**doc["evidence"], **evidence},
-            "po_links": [], "rows": [dict(row, id=str(i)) for i, row in enumerate(doc["rows"])]}
+    return {
+        "pages": numbers,
+        "headers": doc["headers"],
+        "evidence": {**doc["evidence"], **evidence},
+        "po_links": [],
+        "rows": [dict(row, id=str(i)) for i, row in enumerate(doc["rows"])],
+    }
 
 
 class RegionTests(TestCase):
@@ -105,6 +110,7 @@ class PrintedFormTests(TestCase):
 
     def test_dates_amounts_and_names_match_their_printed_forms(self):
         from documents.regions import _find
+
         words = self.words("DATE", "13MAR26", "TOTAL", "12,180.48", "COST", "$8.5000", "BOSTIK", "[NC")
         self.assertEqual(_find(words, "DOC_DATE", "2026-03-13"), [[1, 0, 2, 1]])
         self.assertEqual(_find(words, "TOTAL_AMOUNT", "12180.48"), [[3, 0, 4, 1]])
@@ -128,21 +134,29 @@ class ScannedPageTests(TestCase):
             page = scan.new_page(width=pixels.width / 4, height=pixels.height / 4)
             page.insert_image(page.rect, pixmap=pixels)
             to_scan = turn * pymupdf.Matrix(1, 0, 0, 1, -pixels.x, -pixels.y) * pymupdf.Matrix(0.25, 0.25)
-            expected = {value: pymupdf.Rect(source[0].search_for(value)[0]) * to_scan
-                        for value in ("000123-A", "2026-01-15", "8.48625", "1.2345")}
+            expected = {
+                value: pymupdf.Rect(source[0].search_for(value)[0]) * to_scan
+                for value in ("000123-A", "2026-01-15", "8.48625", "1.2345")
+            }
             scanned = scan.tobytes()
         legacy = [{"text": pages[0]["text"], "issues": ["image_only"], "method": "offline_ocr"}]
         current = snapshot(pages, [1])
         current["rows"] = current["rows"][:1]
         # Intake's recorded turn is used as is: no stored text is needed to choose it.
-        recorded = [{"text": "", "issues": ["image_only"], "method": "offline_ocr",
-                     "orientation": {"angle": 270, "method": "ocr", "certain": True}}]
-        self.assertEqual(locate(scanned, recorded, current, "recorded-test"),
-                         locate(scanned, legacy, current, "legacy-test"))
+        recorded = [
+            {
+                "text": "",
+                "issues": ["image_only"],
+                "method": "offline_ocr",
+                "orientation": {"angle": 270, "method": "ocr", "certain": True},
+            }
+        ]
+        self.assertEqual(
+            locate(scanned, recorded, current, "recorded-test"), locate(scanned, legacy, current, "legacy-test")
+        )
         regions = locate(scanned, legacy, current, "sideways-test")
         self.assertEqual(regions["orientation"], {"1": 270})
-        found = {value: region["rects"] for found in regions["headers"].values()
-                 for value, region in found.items()}
+        found = {value: region["rects"] for found in regions["headers"].values() for value, region in found.items()}
         found["1.2345"] = regions["rows"]["0"]["cells"]["UNIT_PRICE"]
         for value, rect in expected.items():
             with self.subTest(value=value):

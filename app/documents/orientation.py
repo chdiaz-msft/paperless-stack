@@ -23,8 +23,8 @@ import pymupdf
 TURNS = (0, 90, 180, 270)
 _WORD = re.compile(r"[A-Za-z]{3,}|[0-9]+(?:[.,/:-][0-9]+)*")
 _EDGES = ".,:;()[]$#%*'\""
-MINIMUM = 20   # Fewer word-like characters than this at the best turn is not a reading.
-MARGIN = 1.5   # The best turn must read this many times more than the runner-up.
+MINIMUM = 20  # Fewer word-like characters than this at the best turn is not a reading.
+MARGIN = 1.5  # The best turn must read this many times more than the runner-up.
 MAJORITY = 0.6  # Share of a text layer's characters that must run one way.
 
 
@@ -48,9 +48,7 @@ def recognize(page, angle, scale):
     buffer = Buffer(pixels.width * pixels.height)
     buffer.length = buffer.capacity
     memoryview(buffer)[:] = pixels.samples_mv
-    with SoftwareBitmap.create_copy_from_buffer(
-        buffer, BitmapPixelFormat.GRAY8, pixels.width, pixels.height
-    ) as bitmap:
+    with SoftwareBitmap.create_copy_from_buffer(buffer, BitmapPixelFormat.GRAY8, pixels.width, pixels.height) as bitmap:
         return engine.recognize_async(bitmap).get(), pixels, matrix
 
 

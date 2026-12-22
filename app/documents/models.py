@@ -1,7 +1,11 @@
 import uuid
+from collections.abc import Iterable
+from typing import Never
 
 from django.conf import settings
 from django.db import models
+from django.db.models.base import ModelBase
+from typing_extensions import override
 
 
 class Record(models.Model):
@@ -14,6 +18,9 @@ class Record(models.Model):
 
 class Batch(Record):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    def __str__(self) -> str:
+        return f"Batch {self.pk}"
 
 
 class Source(Record):
@@ -32,7 +39,10 @@ class Source(Record):
     progress = models.JSONField(default=dict)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["owner", "sha256"], name="owned_source")]
+        constraints = (models.UniqueConstraint(fields=["owner", "sha256"], name="owned_source"),)
+
+    def __str__(self) -> str:
+        return self.filename
 
 
 class Upload(Record):
@@ -41,10 +51,16 @@ class Upload(Record):
     source = models.ForeignKey(Source, on_delete=models.PROTECT, null=True)
     outcome = models.TextField()
 
+    def __str__(self) -> str:
+        return f"{self.filename}: {self.outcome}"
+
 
 class VendorAlias(models.Model):
     alias = models.TextField(unique=True)
     canonical = models.TextField()
+
+    def __str__(self) -> str:
+        return f"{self.alias} -> {self.canonical}"
 
 
 class Document(Record):
@@ -67,6 +83,9 @@ class Document(Record):
     sync_state = models.TextField(default="Local only")
     paperless_id = models.PositiveIntegerField(null=True)
 
+    def __str__(self) -> str:
+        return f"{self.doc_type or 'Document'} {self.pk} (pages {self.pages})"
+
 
 class Projection(Record):
     document = models.ForeignKey(Document, on_delete=models.PROTECT)
@@ -77,7 +96,10 @@ class Projection(Record):
     attempts = models.PositiveIntegerField(default=0)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["document", "revision"], name="one_projection")]
+        constraints = (models.UniqueConstraint(fields=["document", "revision"], name="one_projection"),)
+
+    def __str__(self) -> str:
+        return f"Projection of {self.document_id} r{self.revision}: {self.state}"
 
 
 class POReference(models.Model):
@@ -88,7 +110,10 @@ class POReference(models.Model):
     reviewed = models.BooleanField(default=False)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["document", "key"], name="one_po_link")]
+        constraints = (models.UniqueConstraint(fields=["document", "key"], name="one_po_link"),)
+
+    def __str__(self) -> str:
+        return f"{self.key} on {self.document_id}"
 
 
 class Line(Record):
@@ -115,31 +140,48 @@ class Line(Record):
     search_text = models.TextField(blank=True)
 
     class Meta:
-        ordering = ["position"]
-        constraints = [models.UniqueConstraint(fields=["document", "position"], name="line_order")]
+        ordering = ("position",)
+        constraints = (models.UniqueConstraint(fields=["document", "position"], name="line_order"),)
+
+    def __str__(self) -> str:
+        return f"Line {self.position} of {self.document_id}"
 
 
-class RunQuerySet(models.QuerySet):
-    def update(self, **kwargs):
+class RunQuerySet(models.QuerySet["Run"]):
+    @override
+    def update(self, **kwargs: object) -> Never:
         raise ValueError("Extraction runs are immutable.")
 
-    def delete(self):
+    @override
+    def delete(self) -> Never:
         raise ValueError("Extraction runs are immutable.")
 
 
 class Run(Record):
-    objects = RunQuerySet.as_manager()
     document = models.ForeignKey(Document, on_delete=models.PROTECT, related_name="runs")
     version = models.TextField()
     result = models.JSONField()
 
-    def save(self, *args, **kwargs):
+    objects = RunQuerySet.as_manager()
+
+    def __str__(self) -> str:
+        return f"Run {self.version} for {self.document_id}"
+
+    @override
+    def save(
+        self,
+        *,
+        force_insert: bool | tuple[ModelBase, ...] = False,
+        force_update: bool = False,
+        using: str | None = None,
+        update_fields: Iterable[str] | None = None,
+    ) -> None:
         if not self._state.adding:
             raise ValueError("Extraction runs are immutable.")
-        kwargs["force_insert"] = True
-        super().save(*args, **kwargs)
+        super().save(force_insert=True, force_update=force_update, using=using, update_fields=update_fields)
 
-    def delete(self, *args, **kwargs):
+    @override
+    def delete(self, using: str | None = None, keep_parents: bool = False) -> Never:
         raise ValueError("Extraction runs are immutable.")
 
 
@@ -150,3 +192,6 @@ class Event(Record):
     action = models.TextField()
     before = models.JSONField(null=True)
     after = models.JSONField(null=True)
+
+    def __str__(self) -> str:
+        return f"{self.action} by {self.actor}"

@@ -1,0 +1,14 @@
+# Guardrail configuration needs human review: an agent must never weaken these to make a check pass.
+# Enable "Require review from Code Owners" in branch protection for main.
+/pyproject.toml              @chdiaz-msft
+/.python-version             @chdiaz-msft
+/justfile                    @chdiaz-msft
+/.importlinter               @chdiaz-msft
+/.pre-commit-config.yaml     @chdiaz-msft
+/vulture_whitelist.py        @chdiaz-msft
+/GUARDRAILS_TODO.md          @chdiaz-msft
+/.claude/                    @chdiaz-msft
+/.github/                    @chdiaz-msft
+/app/poc/settings/           @chdiaz-msft
+/app/documents/checks.py     @chdiaz-msft
+/app/biome.json              @chdiaz-msft
