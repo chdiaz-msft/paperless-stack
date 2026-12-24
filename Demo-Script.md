@@ -1,5 +1,23 @@
 # Prototype demo: from paper to a searchable PO file
 
+## Synthetic workspace walkthrough
+
+Use the [running isolated lab](http://127.0.0.1:58080/) or follow the [launch instructions](Documentation.md#isolated-synthetic-lab).
+This is a **prepared synthetic library**, not a fresh live upload, client acceptance or payment approval. Keep sign-in off screen and leave the records unchanged.
+
+1. As `lab-operator`, start in **Library** (22 documents). Search **PO number** `000123-A` with **Exact** (nine results). Point out both pick-list versions.
+2. Open the Supplier A purchase order. Show **Page groups**: ten pages, eight documents, pages 1–3 together. Compare both rows to the PDF; use **Next page** and a `p. 1` evidence button to return. **Open PDF** is the original.
+3. Return to the search. Open the Bill of Lading and point out both PO references. Search `000124-A` (four results) and show the same BOL. Try `00012`: zero exact, twelve with **Partial (contains)**.
+4. Restore **Exact** and `000123-A`. Export **JSON** for relationships, provisional status and rows, and **CSV** for spreadsheet use. Show `1.2345`; CSV prefixes text with an apostrophe.
+5. Open **Review queue**. Show why a missing PO needs human input. Do not rerun, save or approve in this library. Explain that a proposal is not an indexed fact.
+6. Sign out between roles. `lab-viewer` sees the seeded records read-only; `lab-restricted` sees none. `laboperator` (no hyphen) has a separate repository-linked library of 11 documents; its exact A searches return five and four.
+
+For a fresh upload and correction rehearsal, run the [isolated Edge suite](Documentation.md#synthetic-acceptance-boundary). It uploads Supplier A and exceptions, edits and approves on a disposable database, not against the live repository. If unavailable, disclose that the prepared walkthrough is a fallback. The separate v3 PO and invoice comparisons were prior runs, not live inference during this demo.
+
+## Original Paperless-only walkthrough
+
+Historical alternative only. The ports and missing-feature statements below refer to the original stack, not the isolated workspace above.
+
 **Audience:** A controller or document-review operator.
 **Length:** About 15 minutes, plus discussion.
 **Presenter key:** **Do** is your action; **Say** is suggested wording; **Ask** is a discussion prompt.

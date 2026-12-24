@@ -21,6 +21,7 @@
 /app/.venv/
 /app/node_modules/
 /app/**/__pycache__/
+/.claude/worktrees/
 
 # Python tooling
 /.venv/

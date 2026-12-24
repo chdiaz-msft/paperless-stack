@@ -37,7 +37,7 @@ async function run() {
     process.stdout.write("uploaded\n");
     await once(process.stdin, "data");
     process.stdin.pause();
-    await page.reload();
+    // No reload: the intake page polls the worker and refreshes the batch itself.
     await expect(supplier).toContainText("8 documents");
     const exception = page.locator("article").filter({ hasText: "exceptions.pdf" });
     const correctionUrl = await exception
@@ -64,6 +64,26 @@ async function run() {
     const price = page.getByLabel("Row 1 UNIT_PRICE");
     await expect(po).toHaveValue("000123-A");
     await expect(price).toHaveValue("1.2345");
+    // Focusing a field highlights the value where pdf.js renders it on its source page.
+    const expectHighlight = async (text) => {
+      const span = page.locator("#pdf-sheet .rv-text span").filter({ hasText: text }).first();
+      await expect(span).toBeAttached();
+      await expect(page.locator("#pdf-sheet .rv-mark")).toHaveCount(1);
+      const [mark, printed] = await Promise.all(
+        [page.locator("#pdf-sheet .rv-mark"), span].map((node) => node.boundingBox()),
+      );
+      expect(mark.y < printed.y + printed.height && mark.y + mark.height > printed.y).toBe(true);
+      expect(mark.x + mark.width).toBeGreaterThan(printed.x);
+      expect(mark.x).toBeLessThan(printed.x + printed.width);
+    };
+    await po.focus();
+    await expect(page.locator("#pdf-status")).toContainText("Page 1");
+    await expectHighlight("000123-A");
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await expectHighlight("000123-A");
+    await page.locator("#zoom-fit").click();
+    await price.focus();
+    await expectHighlight("1.2345");
     const firstRowId = await page.locator("#review-data").evaluate((el) => JSON.parse(el.textContent).rows[0].id);
     await page.locator("#doc-type").selectOption("Invoice");
     await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();

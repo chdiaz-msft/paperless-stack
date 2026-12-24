@@ -1,12 +1,15 @@
 """Text-layer and optional offline OCR extraction for the two synthetic layouts."""
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, NotRequired, TypeAlias, TypedDict
 
 import pymupdf
+
+from . import orientation
+from .orientation import Orientation
 
 ROW_FIELDS = (
     "LINE_NUMBER",
@@ -75,6 +78,7 @@ class Page(TypedDict):
     text: str
     issues: list[str]
     rotation: NotRequired[int | None]
+    orientation: NotRequired[Orientation | None]
     method: NotRequired[str]
 
 
@@ -107,34 +111,12 @@ def canonical_type(value: str) -> str:
     return _TITLES.get(value.strip().casefold(), "")
 
 
-def _offline_ocr(page: pymupdf.Page) -> str:
-    """Use only the locally installed Windows English language capability."""
+def _read_scan(page: pymupdf.Page) -> tuple[Orientation | None, str]:
+    """(orientation, text) of an image-only page, using only Windows' installed English OCR."""
     try:
-        from winrt.windows.globalization import Language  # noqa: PLC0415 -- optional Windows-only extra
-        from winrt.windows.graphics.imaging import (  # noqa: PLC0415 -- optional Windows-only extra
-            BitmapPixelFormat,
-            SoftwareBitmap,
-        )
-        from winrt.windows.media.ocr import OcrEngine  # noqa: PLC0415 -- optional Windows-only extra
-        from winrt.windows.storage.streams import Buffer  # noqa: PLC0415 -- optional Windows-only extra
+        return orientation.from_scan(page)
     except ImportError:
-        return ""
-    engine = OcrEngine.try_create_from_language(Language("en-US"))
-    if not engine:
-        return ""
-    rect = page.rect
-    scale = min(2, (OcrEngine.max_image_dimension - 1) / max(rect.width, rect.height))
-    matrix = pymupdf.Matrix(scale, scale)
-    if rect.width > rect.height:
-        matrix.prerotate(-90)
-    pixels = page.get_pixmap(matrix=matrix, colorspace=pymupdf.csGRAY)
-    buffer = Buffer(pixels.width * pixels.height)
-    buffer.length = buffer.capacity
-    memoryview(buffer)[:] = pixels.samples_mv
-    with SoftwareBitmap.create_copy_from_buffer(buffer, BitmapPixelFormat.GRAY8, pixels.width, pixels.height) as bitmap:
-        result = engine.recognize_async(bitmap).get()
-        text: str = "\n".join(line.text for line in result.lines).strip()
-        return text
+        return None, ""
 
 
 def _verified_continuation(  # noqa: C901, PLR0911, PLR0912 -- pre-existing; see GUARDRAILS_TODO.md
@@ -220,8 +202,13 @@ class InvalidPDFError(ValueError):
     """An input problem with a message safe to display to the uploader."""
 
 
-def analyze(data: bytes) -> list[Page]:  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TODO.md
-    """Preserve page positions even where embedded text cannot be read."""
+def analyze(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TODO.md
+    data: bytes, on_page: Callable[[int, int], None] | None = None
+) -> list[Page]:
+    """Preserve page positions even where embedded text cannot be read.
+
+    on_page(done, total) is called after each page so callers can report progress.
+    """
     try:
         pdf = pymupdf.open(stream=data, filetype="pdf")
     except _PDF_ERRORS as error:
@@ -237,21 +224,24 @@ def analyze(data: bytes) -> list[Page]:  # noqa: C901, PLR0912, PLR0915 -- pre-e
         for index in range(pdf.page_count):
             issues: list[str] = []
             rotation: int | None = None
+            upright: Orientation | None = None
             method = "embedded"
             try:
                 page = pdf[index]
                 rotation = page.rotation
                 text: str = page.get_text().strip()
-                if not text:
+                if text:
+                    upright = orientation.from_text(page)
+                else:
                     method = "none"
                     if page.get_images():
                         issues.append("image_only")
                         try:
-                            text = _offline_ocr(page)
+                            upright, text = _read_scan(page)
                             if text:
                                 method = "offline_ocr"
-                                if page.rect.width > page.rect.height:
-                                    rotation = (page.rotation + 90) % 360
+                                if not upright or not upright["certain"]:
+                                    issues.append("orientation_uncertain")
                                 verified = _verified_continuation(page, text)
                                 if verified:
                                     text = verified
@@ -272,7 +262,17 @@ def analyze(data: bytes) -> list[Page]:  # noqa: C901, PLR0912, PLR0915 -- pre-e
             except _PDF_ERRORS:
                 text = ""
                 issues.append("unreadable")
-            pages.append({"text": text, "issues": issues, "rotation": rotation, "method": method if text else "none"})
+            pages.append(
+                {
+                    "text": text,
+                    "issues": issues,
+                    "rotation": rotation,
+                    "orientation": upright,
+                    "method": method if text else "none",
+                }
+            )
+            if on_page:
+                on_page(index + 1, pdf.page_count)
     return pages
 
 

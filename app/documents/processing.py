@@ -658,6 +658,13 @@ def _permitted(source: Source) -> bool:
     return source.owner.is_active and source.owner.has_perms(("documents.view_document", "documents.change_document"))
 
 
+def _report(job: Source, stage: str, done: int, total: int) -> None:
+    # Autocommit write so the intake page sees it mid-job; a lost lease updates nothing.
+    Source.objects.filter(pk=job.pk, state="Processing", lease=job.lease).update(
+        progress={"stage": stage, "done": done, "total": total}
+    )
+
+
 def process_one(owner: User | None = None) -> bool:  # noqa: C901 -- pre-existing; see GUARDRAILS_TODO.md
     now = timezone.now()
     with transaction.atomic():
@@ -682,13 +689,17 @@ def process_one(owner: User | None = None) -> bool:  # noqa: C901 -- pre-existin
         job.state = "Processing"
         job.attempts += 1
         job.lease = now + LEASE
-        job.save(update_fields=["state", "attempts", "lease"])
+        job.progress = {"stage": "Starting", "done": 0, "total": 0}
+        job.save(update_fields=["state", "attempts", "lease", "progress"])
     analysis = None
     try:
-        analysis = job.analysis or extraction.analyze(bytes(job.data))
+        analysis = job.analysis or extraction.analyze(
+            bytes(job.data), on_page=lambda done, total: _report(job, "Reading pages", done, total)
+        )
         # Preserve completed page analysis independently of proposal annotations.
         pages = deepcopy(analysis)
         groups = extraction.propose(pages)
+        _report(job, "Extracting documents", 0, len(groups))
         with transaction.atomic():
             source = _leased(job)
             if not source:

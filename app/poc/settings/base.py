@@ -43,6 +43,11 @@ TEMPLATES = [
 LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = LOGOUT_REDIRECT_URL = "/"
 STATIC_URL = "/static/"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    # Fingerprinted URLs: browsers must never run stale review code after an update.
+    "staticfiles": {"BACKEND": "documents.storage.FingerprintedStorage"},
+}
 STATICFILES_DIRS = [(str(Path("pdfjs") / "build"), BASE_DIR / "node_modules/pdfjs-dist/build")]
 mimetypes.add_type("text/javascript", ".mjs")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
