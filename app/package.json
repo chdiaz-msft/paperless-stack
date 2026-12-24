@@ -1,5 +1,10 @@
 {
   "private": true,
-  "dependencies": { "pdfjs-dist": "4.10.38" },
-  "devDependencies": { "@playwright/test": "^1.56.1" }
+  "dependencies": {
+    "pdfjs-dist": "4.10.38"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@playwright/test": "^1.56.1"
+  }
 }

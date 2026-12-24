@@ -42,6 +42,7 @@ Run `manage.py rehearse` without `--apply` to preview missing fixtures.
 The **Batches** page shows live worker progress (pages read, then documents extracted) and refreshes a batch when its files finish; no manual refresh is needed.
 The local parser targets two synthetic layouts, not arbitrary vendor forms.
 Optional Windows English OCR verifies the synthetic continuation against a rendered layout; image-only pages remain review items.
+Intake records the quarter turn that shows each page upright, whatever its shape: from the direction of the text layer, or for scans by reading the page at each turn and keeping the one with the most word-like text (no model downloads). Review opens pages at that turn. A scan whose best turn barely wins is flagged `orientation_uncertain`; blank scans keep their own turn. The source PDF is never rewritten, and sources analysed earlier keep the previous review-time detection.
 `manage.py suggest_synthetic <document-uuid>` uses the configured model only for hash-allowlisted synthetic Supplier A/B source text, never reviewer edits.
 It creates a comparison proposal, not an approval.
 

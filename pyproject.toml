@@ -1,0 +1,175 @@
+[project]
+name = "document-lab"
+version = "0.1.0"
+description = "Loopback document review lab (Django) for the paperless stack"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "django>=5.2,<5.3",
+    "numpy>=2.4.6",
+    "psycopg[binary]>=3.3.10",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "pymupdf>=1.28.2",
+    "python-dotenv>=1.2.4",
+    "requests>=2.34.2",
+    "segno>=1.6.6",
+    "typing-extensions>=4.12",
+    "zxing-cpp>=3.2.2",
+]
+
+[project.optional-dependencies]
+# Optional bindings for Windows' installed English OCR capability (no model downloads).
+ocr = [
+    "winrt-Windows.Foundation==3.2.1; sys_platform == 'win32'",
+    "winrt-Windows.Foundation.Collections==3.2.1; sys_platform == 'win32'",
+    "winrt-Windows.Globalization==3.2.1; sys_platform == 'win32'",
+    "winrt-Windows.Graphics.Imaging==3.2.1; sys_platform == 'win32'",
+    "winrt-Windows.Media.Ocr==3.2.1; sys_platform == 'win32'",
+    "winrt-Windows.Storage.Streams==3.2.1; sys_platform == 'win32'",
+]
+
+[dependency-groups]
+dev = [
+    "deptry>=0.23",
+    "diff-cover>=9.2",
+    "django-migration-linter>=5.2",
+    "django-stubs[compatible-mypy]>=5.2,<5.3",
+    "django-stubs-ext>=5.2,<5.3",
+    "django-upgrade>=1.25",
+    "django-zeal>=2.0",
+    "djlint>=1.36",
+    "factory-boy>=3.3",
+    "hypothesis>=6.120",
+    "import-linter>=2.1",
+    "mypy>=1.13",
+    "pip-audit>=2.7",
+    "pre-commit>=4.0",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "pytest-django>=4.9",
+    "ruff>=0.8",
+    "types-requests>=2.32",
+    "vulture>=2.14",
+]
+
+[tool.uv]
+package = false
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+src = ["app"]
+# Scope: the Django project in app/. phase1/, deploy/ and test_foundry.py are
+# standalone scripts with their own runtimes; see GUARDRAILS_TODO.md.
+include = ["app/**/*.py", "app/**/*.pyi"]
+# vulture_whitelist.py is a list of bare names for vulture, not runnable code.
+extend-exclude = ["vulture_whitelist.py"]
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W", "I", "N", "UP", "B", "SIM", "RUF", "PT", "C90", "PL", "ANN", "S",
+    "BLE", "T20", "ERA", "ARG", "TID", "DJ", "PGH",
+]
+# RUF100 (unused noqa) and PGH004 (blanket noqa) are part of the selection above
+# and must stay enabled.
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"django.db.connection".msg = "Raw SQL belongs in a repository module (`*/repositories.py` or `*/repositories/`)."
+
+[tool.ruff.lint.isort]
+known-first-party = ["documents", "poc", "recovery"]
+
+[tool.ruff.lint.per-file-ignores]
+# Permanent policy (not debt):
+# - Repository modules are the only place raw database connections are allowed.
+"app/**/repositories.py" = ["TID251"]
+"app/**/repositories/*.py" = ["TID251"]
+# - Tests assert with `assert`, compare against literal expected values and use
+#   fixed fake credentials.
+"app/**/tests/**/*.py" = ["S101", "S105", "S106", "PLR2004"]
+# - Django generates migrations; their style is not hand-maintained.
+"app/**/migrations/*.py" = ["E501", "RUF012"]
+# Debt (GUARDRAILS_TODO.md): operator CLIs shell out to docker/psql/icacls and
+# report on stdout. Remove once they resolve executables and use logging/stdout.
+"app/recovery.py" = ["S603", "S607", "T201"]
+"app/setup_repository.py" = ["S603", "S607", "T201"]
+"app/documents/management/commands/lab_accounts.py" = ["S603", "S607"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+strict = true
+python_version = "3.11"
+mypy_path = "app"
+files = ["app"]
+explicit_package_bases = true
+plugins = ["mypy_django_plugin.main", "pydantic.mypy"]
+enable_error_code = ["ignore-without-code"]
+# pymupdf ships partially annotated functions; calls into it are not our debt.
+# Third-party packages whose public constructors ship without annotations.
+untyped_calls_exclude = ["factory", "pymupdf"]
+
+[[tool.mypy.overrides]]
+# Optional Windows-only OCR extra (`--extra ocr`); absent on Linux CI.
+module = ["winrt.*"]
+ignore_missing_imports = true
+
+[tool.django-stubs]
+django_settings_module = "poc.settings.test"
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "poc.settings.test"
+pythonpath = ["app"]
+testpaths = ["app"]
+python_files = ["test_*.py"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "--cov=app",
+    "--cov-report=term-missing:skip-covered",
+    "--cov-report=xml:coverage.xml",
+    # Ratchet: only ever raise this. Baseline 74.75% (Windows, 2026-12-19); Linux CI skips the
+    # 4-statement Windows ACL branch in lab_accounts (~0.12pp), so the shared floor starts at 74.5.
+    "--cov-fail-under=74.5",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["app"]
+omit = ["app/**/migrations/*", "app/**/tests/*", "app/manage.py"]
+
+[tool.coverage.report]
+precision = 2
+
+# ---------------------------------------------------------------- hygiene
+[tool.deptry]
+known_first_party = ["documents", "poc", "recovery"]
+# Tests only use dev dependencies; scanning them would flag pytest as DEP004.
+extend_exclude = ["phase1", "deploy", "test_foundry\\.py", ".*/tests/.*"]
+
+[tool.deptry.package_module_name_map]
+pymupdf = "pymupdf"
+python-dotenv = "dotenv"
+"winrt-Windows.Foundation" = "winrt"
+"winrt-Windows.Foundation.Collections" = "winrt"
+"winrt-Windows.Globalization" = "winrt"
+"winrt-Windows.Graphics.Imaging" = "winrt"
+"winrt-Windows.Media.Ocr" = "winrt"
+"winrt-Windows.Storage.Streams" = "winrt"
+
+[tool.deptry.per_rule_ignores]
+# psycopg is the PostgreSQL driver Django loads by engine name, never imported directly.
+DEP002 = ["psycopg"]
+
+[tool.vulture]
+paths = ["app", "vulture_whitelist.py"]
+exclude = ["app/**/migrations/"]
+min_confidence = 80
+
+[tool.djlint]
+profile = "django"
+indent = 2

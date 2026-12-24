@@ -22,3 +22,15 @@
 /app/node_modules/
 /app/**/__pycache__/
 /.claude/worktrees/
+
+# Python tooling
+/.venv/
+.coverage
+coverage.xml
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+__pycache__/
+.audit-requirements.txt
+.import_linter_cache/
