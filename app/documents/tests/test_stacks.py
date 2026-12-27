@@ -12,6 +12,7 @@ import zxingcpp
 from django.contrib.auth.models import Permission, User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.db.models import Count
 from django.http import FileResponse
 from django.test import SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import reverse
@@ -19,7 +20,7 @@ from django.utils import timezone
 
 from documents import extraction, processing
 from documents.management.commands.build_stack import build
-from documents.models import Source
+from documents.models import Batch, Document, Source
 from documents.processing import process_one
 from documents.stickers import PER_SHEET, stamp
 from documents.tests._types import ClientResponse
@@ -139,6 +140,44 @@ class StackIntake(TransactionTestCase):
     def test_stack_is_split_auto_confirmed_and_extracted(self) -> None:
         data, groups, _ = build(12, seed=2)
         self.check_groups(data, groups)
+
+    def test_full_batch_preserves_every_group_and_reupload_does_not_repeat_work(self) -> None:
+        stacks = [build(10, seed=seed) for seed in range(25)]
+        files = [data for data, _, _ in stacks]
+        self.assertRedirects(self.upload(*files), reverse("intake"))
+        assert Batch.objects.get().uploads.count() == 25
+        call_command("worker", once=True)
+        sources = Source.objects.filter(state="Processed", segmented_by="qr", attempts=1)
+        assert sources.count() == 25
+        docs = Document.objects.filter(active=True).annotate(run_count=Count("runs"))
+        actual = docs.values_list("source__filename", "group_position", "pages", "run_count")
+        expected = [
+            (f"stack-{index}.pdf", position, pages, 1)
+            for index, (_, groups, _) in enumerate(stacks)
+            for position, pages in enumerate(groups)
+        ]
+        assert sorted(actual) == sorted(expected)
+        self.assertContains(self.client.get(reverse("intake")), "250 logical documents")
+
+        self.assertRedirects(self.upload(*files), reverse("intake"))
+        assert not process_one()
+        self.assertContains(self.client.get(reverse("intake")), "Exact duplicate", count=25)
+
+    def test_too_many_files_rejects_entire_batch(self) -> None:
+        data = stack((PO, 1))
+        response = self.upload(*([data] * 26))
+        self.assertContains(response, "Choose 1 to 25 PDFs.", status_code=400)
+        assert not Batch.objects.exists()
+        assert not Source.objects.exists()
+
+    def test_missing_final_sticker_blocks_extraction_even_without_number_gap(self) -> None:
+        data, groups, _ = build(50, seed=7, unstickered={49})
+        self.assertRedirects(self.upload(data, expected="50"), reverse("intake"))
+        assert process_one()
+        docs = Source.objects.get().documents.filter(active=True).order_by("group_position")
+        assert list(docs.values_list("pages", flat=True)) == [*groups[:-2], groups[-2] + groups[-1]]
+        assert not docs.filter(runs__isnull=False).exists()
+        self.assertContains(self.client.get(reverse("intake")), "Expected 50 documents but found 49", count=49)
 
     def test_scanned_upload_matches_generated_answer_key(self) -> None:
         with TemporaryDirectory() as folder:
