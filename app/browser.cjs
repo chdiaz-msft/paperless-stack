@@ -24,6 +24,21 @@ async function run() {
     };
 
     const page = await signIn("reviewer");
+    const stacks = process.argv.slice(3);
+    if (stacks.length) {
+      await page.getByLabel("Choose PDFs").setInputFiles(stacks);
+      await page.getByRole("button", { name: "Queue files" }).click();
+      await expect(page.locator('article[data-state="Received"]')).toHaveCount(stacks.length);
+      process.stdout.write("uploaded\n");
+      await once(process.stdin, "data");
+      process.stdin.pause();
+      await expect(page.locator('article[data-state="Processed"]')).toHaveCount(stacks.length, { timeout: 30000 });
+      await expect(page.locator("section[data-batch] h2")).toContainText("1200 logical documents");
+      await expect(page.getByRole("link", { name: /· pp\./ })).toHaveCount(1200);
+      await expect(page.locator("article .error")).toHaveCount(0);
+      expect(errors).toEqual([]);
+      return;
+    }
     await page
       .getByLabel("Choose PDFs")
       .setInputFiles(

@@ -30,6 +30,7 @@ NUMERIC = {key for key in ROW_FIELDS if key.endswith("_QUANTITY")} | {
     "LINE_WEIGHT",
 }
 VERSION = "embedded-text-v3/schema-3"
+PER_ITEM = timedelta(seconds=3)
 MAX_ATTEMPTS = 3
 LEASE = timedelta(minutes=10)
 PERCENT = Decimal(100)
@@ -593,7 +594,7 @@ def group(source: Source, groups: object, actor: str, note: str = "") -> list[Do
     source.state = "Processed"
     source.lease = None
     source.error = ""
-    source.save(update_fields=["revision", "state", "analysis", "lease", "error"])
+    source.save(update_fields=["revision", "state", "analysis", "lease", "error", "segmented_by"])
     Document.objects.filter(pk__in=[d.pk for d in changed]).update(active=False)
     current: list[Document] = []
     pending: list[list[int]] = []
@@ -605,7 +606,14 @@ def group(source: Source, groups: object, actor: str, note: str = "") -> list[Do
                 source=source, pages=pages, grouping_revision=source.revision, group_position=position
             )
         if not old and any("ambiguous_boundary" in source.analysis[n - 1]["issues"] for n in pages):
-            doc.issues = ["ambiguous_boundary", "Confirm or correct page grouping before extraction."]
+            notes = [
+                source.analysis[n - 1]["boundary_note"] for n in pages if source.analysis[n - 1].get("boundary_note")
+            ]
+            doc.issues = [
+                "ambiguous_boundary",
+                *dict.fromkeys(notes),
+                "Confirm or correct page grouping before extraction.",
+            ]
             doc.save(update_fields=["issues"])
             pending.append(pages)
         elif tuple(pages) not in keep or "ambiguous_boundary" in doc.issues:
@@ -660,9 +668,12 @@ def _permitted(source: Source) -> bool:
 
 def _report(job: Source, stage: str, done: int, total: int) -> None:
     # Autocommit write so the intake page sees it mid-job; a lost lease updates nothing.
-    Source.objects.filter(pk=job.pk, state="Processing", lease=job.lease).update(
-        progress={"stage": stage, "done": done, "total": total}
-    )
+    # Each report renews the lease for the remaining work.
+    lease = timezone.now() + LEASE + PER_ITEM * max(total - done, 0)
+    if Source.objects.filter(pk=job.pk, state="Processing", lease=job.lease).update(
+        progress={"stage": stage, "done": done, "total": total}, lease=lease
+    ):
+        job.lease = lease
 
 
 def process_one(owner: User | None = None) -> bool:  # noqa: C901 -- pre-existing; see GUARDRAILS_TODO.md
@@ -698,7 +709,7 @@ def process_one(owner: User | None = None) -> bool:  # noqa: C901 -- pre-existin
         )
         # Preserve completed page analysis independently of proposal annotations.
         pages = deepcopy(analysis)
-        groups = extraction.propose(pages)
+        groups = extraction.propose(pages, expected=job.expected_documents)
         _report(job, "Extracting documents", 0, len(groups))
         with transaction.atomic():
             source = _leased(job)
@@ -708,6 +719,7 @@ def process_one(owner: User | None = None) -> bool:  # noqa: C901 -- pre-existin
                 _fail(source, "Upload permission no longer available.")
                 return True
             source.analysis = pages
+            source.segmented_by = "qr" if any(page.get("qr") for page in pages) else "content"
             group(source, groups, "worker")
             if job.lease <= timezone.now():
                 transaction.set_rollback(True)

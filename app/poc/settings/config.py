@@ -1,6 +1,6 @@
 """Typed environment configuration (Pydantic v2) for every settings module."""
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +13,7 @@ class LabConfig(BaseSettings):
     password: SecretStr
     receiver_names: str = "Pacoa"
     enable_repository: bool = False
+    max_upload_mib: int = Field(default=512, ge=1, le=1000)
 
 
 class DatabaseConfig(BaseSettings):

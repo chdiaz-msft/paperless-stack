@@ -13,6 +13,7 @@ DATABASES = {
     "default": DatabaseConfig(password=_lab.password, port=55438).django(),
 }
 LAB_RECEIVER_NAMES = receiver_names(_lab.receiver_names)
+LAB_MAX_UPLOAD_MIB = _lab.max_upload_mib
 if _lab.enable_repository:
     LAB_REPOSITORY_URL = "http://127.0.0.1:58081"
     LAB_REPOSITORY_TOKEN = (LOCAL / "repository.token").read_text().strip()

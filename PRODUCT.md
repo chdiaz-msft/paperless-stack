@@ -31,7 +31,7 @@ Plain Paperless stores documents and metadata, and Paperless-AI/GPT suggest meta
 ## Operating Context
 
 - Desktop browser, local only (`http://127.0.0.1:58080/`), Django development server; never exposed externally.
-- Main areas: **Library** (search and filters, JSON/CSV export), **Review queue** (documents in Needs review), **Batches** (intake of up to 25 PDFs, 25 MiB and 200 pages each, with per-source processing state and retry), and **Review** (PDF viewer with page, zoom and rotate controls; page groups; headers; line-item grid; split, merge and reorder; approval).
+- Main areas: **Library** (search and filters, JSON/CSV export), **Review queue** (documents in Needs review), **Batches** (intake of up to 25 PDFs per upload, 512 MiB each by default and no page limit, with per-source processing state and retry; scanned stacks are split at a QR sticker on each document's first page), and **Review** (PDF viewer with page, zoom and rotate controls; page groups; headers; line-item grid; split, merge and reorder; approval).
 - Background worker and repository sync run alongside; state is visible as processing state and "Repository sync" status, and the page is refreshed by hand to see progress.
 - Used live in a roughly 15-minute presenter-led walkthrough for a controller (see `Demo-Script.md`), and in automated Edge browser tests (`app/browser.cjs`).
 

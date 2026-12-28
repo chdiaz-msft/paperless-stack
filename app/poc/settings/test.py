@@ -8,7 +8,7 @@ SECRET_KEY = "test-only-not-secret"  # noqa: S105 -- fixed key for the test suit
 DATABASES = {"default": TestDatabaseConfig().django()}
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
-INSTALLED_APPS = [*INSTALLED_APPS, "zeal"]
+INSTALLED_APPS = [*INSTALLED_APPS, "django_migration_linter", "zeal"]
 MIDDLEWARE = [*MIDDLEWARE, "zeal.middleware.zeal_middleware"]
 ZEAL_RAISE = True
 # Debt (GUARDRAILS_TODO.md): views.intake calls Source.get_or_create once per

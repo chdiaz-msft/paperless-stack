@@ -15,7 +15,6 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    "django_migration_linter",
     "documents",
 ]
 MIDDLEWARE = [
@@ -54,6 +53,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
 
 LAB_RECEIVER_NAMES: list[str] = ["Pacoa"]
+LAB_MAX_UPLOAD_MIB = 512
 LAB_REPOSITORY_URL = ""
 LAB_REPOSITORY_TOKEN = ""
 LAB_MAPPING: dict[str, Any] = {}

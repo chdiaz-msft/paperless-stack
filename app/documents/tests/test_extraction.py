@@ -164,9 +164,11 @@ class ExtractionTests(TestCase):
         with pytest.raises(ValueError, match="Encrypted"):
             analyze(encrypted)
 
-    def test_page_limit_checked_before_analysis(self) -> None:
+    def test_large_stacks_have_no_page_limit(self) -> None:
         with pymupdf.open() as pdf:
             for _ in range(201):
                 pdf.new_page()
-            with pytest.raises(ValueError, match="200"):
-                analyze(pdf.tobytes())
+            seen: list[tuple[int, int]] = []
+            pages = analyze(pdf.tobytes(), on_page=lambda done, total: seen.append((done, total)))
+        assert len(pages) == 201
+        assert seen[-1] == (201, 201)
