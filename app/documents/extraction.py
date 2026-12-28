@@ -397,9 +397,14 @@ def _boundary(page: Page) -> _Boundary:
 
 def propose(pages: list[Page], expected: int | None = None) -> list[list[int]]:
     """Split a stack at QR stickers when any are present; otherwise join compatible pages."""
-    if any(page.get("qr") for page in pages):
-        return _propose_qr(pages, expected)
-    return _propose_heuristic(pages)
+    has_qr = any(page.get("qr") for page in pages)
+    groups = _propose_qr(pages) if has_qr else _propose_heuristic(pages)
+    if expected and len(groups) != expected:
+        kind = "QR-marked segments" if has_qr else "content-based groups"
+        note = f"Expected {expected} documents but found {len(groups)} {kind}."
+        for item in groups:
+            _flag(pages, item, note)
+    return groups
 
 
 def _flag(pages: list[Page], group: list[int], note: str) -> None:
@@ -407,9 +412,8 @@ def _flag(pages: list[Page], group: list[int], note: str) -> None:
     pages[group[0] - 1].setdefault("boundary_note", note)
 
 
-def _propose_qr(pages: list[Page], expected: int | None) -> list[list[int]]:
-    """Each QR page starts a document. Those boundaries are confirmed, not proposed,
-    unless the stickers themselves disagree with the expected count or numbering."""
+def _propose_qr(pages: list[Page]) -> list[list[int]]:
+    """Start a document at each QR page and flag missing or inconsistent stickers."""
     for page in pages:
         # The sticker decides grouping; text heuristics no longer mark boundaries.
         if "ambiguous_boundary" in page["issues"]:
@@ -425,10 +429,6 @@ def _propose_qr(pages: list[Page], expected: int | None) -> list[list[int]]:
     if not pages[0].get("qr"):
         _flag(pages, groups[0], "No QR sticker on the first page of the stack.")
     _check_numbering(pages, stickered)
-    if expected and len(groups) != expected:
-        note = f"Expected {expected} documents but found {len(groups)} QR-marked segments."
-        for item in groups:
-            _flag(pages, item, note)
     return groups
 
 

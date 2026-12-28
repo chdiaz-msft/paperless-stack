@@ -58,9 +58,11 @@ QR boundaries are auto-confirmed and extracted without a grouping review, unless
 | First page of the stack has no sticker | Those leading pages become one document flagged *Ambiguous boundary* |
 | Numbered stickers skip (`2` then `4`) | The segment before the gap is flagged: it may hold two documents |
 | Numbered stickers repeat or go backwards | Both segments are flagged |
-| **Expected documents** (optional, one PDF per upload) differs from the segment count | Every segment is flagged |
+| **Expected documents** (optional, one PDF per upload) differs from the group count | Every group is flagged, even if no QR stickers are readable |
 
-Flagged segments show the reason and wait for **Confirm or correct page grouping** in Review, as before. A PDF without any DLAB sticker keeps the content-based splitting.
+Enter **Expected documents** to catch a missing final sticker, which leaves no gap in the numbering.
+Flagged segments show the reason and wait for **Confirm or correct page grouping** in Review.
+A PDF without any readable DLAB sticker uses content-based splitting.
 Stacks have no page limit; the per-PDF upload cap is `LAB_MAX_UPLOAD_MIB` in `.local\lab.env` (default 512, at most 1000 because originals are stored in PostgreSQL). The worker renews its lease with every progress report, so long stacks are not reclaimed mid-run.
 With stickers marking boundaries, the scanner's blank-page removal can stay on (blank duplex backs otherwise become pages flagged `blank`).
 

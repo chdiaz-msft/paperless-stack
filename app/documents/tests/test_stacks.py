@@ -28,6 +28,25 @@ from documents.tests._types import ClientResponse
 StackPage = tuple[str, int | Literal["plain"] | None]
 
 
+def worn_sticker(page: pymupdf.Page, number: int, *, shear: float = 0, scratch: float = 0, cover: float = 0) -> None:
+    """Scan a standard 0.8-inch sticker at 200 dpi. Damage sizes are fractions of its width."""
+    size = 0.8 * 72
+    with pymupdf.open() as label:
+        sticker = label.new_page(width=size, height=size)
+        stamp(sticker, number, margin=0)
+        if scratch:
+            sticker.draw_line((0, size * 0.4), (size, size * 0.6), color=(1,), width=size * scratch)
+        if cover:
+            low, high = size * (1 - cover) / 2, size * (1 + cover) / 2
+            sticker.draw_rect((low, low, high, high), color=None, fill=(0,))
+        scale = 200 / 72
+        matrix = pymupdf.Matrix(scale, 0, shear * scale, scale, 0, 0)
+        pix = sticker.get_pixmap(matrix=matrix, colorspace=pymupdf.csGRAY)
+        right = page.rect.width - 25
+        box = pymupdf.Rect(right - pix.width / scale, 25, right, 25 + pix.height / scale)
+        page.insert_image(box, stream=pix.tobytes("jpeg", jpg_quality=80))
+
+
 def stack(*pages: StackPage) -> bytes:
     """pages: (text, sticker) pairs; sticker is None, a number, or "plain"."""
     with pymupdf.open() as pdf:
@@ -44,6 +63,16 @@ PO = "Purchase Order\nPO_NUMBER: 0004\nVENDOR_NAME: A"
 
 
 class Detection(SimpleTestCase):
+    def test_worn_stickers_recover_exact_numbers_from_image_only_pages(self) -> None:
+        with pymupdf.open() as pdf:
+            for number in range(1, 21):
+                page = pdf.new_page(width=180, height=140)
+                worn_sticker(page, number, shear=(-1) ** number * 0.25, scratch=0.025, cover=0.15)
+            pages = extraction.analyze(pdf.tobytes())
+        assert [page["qr"] for page in pages] == [f"DLAB-DOC:{n:04d}" for n in range(1, 21)]
+        assert extraction.propose(pages) == [[n] for n in range(1, 21)]
+        assert not any("ambiguous_boundary" in page["issues"] for page in pages)
+
     def test_stickers_found_and_foreign_codes_ignored(self) -> None:
         with pymupdf.open() as pdf:
             stamp(pdf.new_page(), 7)
@@ -140,6 +169,38 @@ class StackIntake(TransactionTestCase):
     def test_stack_is_split_auto_confirmed_and_extracted(self) -> None:
         data, groups, _ = build(12, seed=2)
         self.check_groups(data, groups)
+
+    def test_count_mismatch_blocks_extraction_when_every_sticker_is_unreadable(self) -> None:
+        with pymupdf.open() as pdf:
+            worn_sticker(pdf.new_page(), 1, cover=0.55)
+            pdf.new_page().insert_text((30, 45), "Additional details")
+            worn_sticker(pdf.new_page(), 2, cover=0.55)
+            self.assertRedirects(self.upload(pdf.tobytes(), expected="2"), reverse("intake"))
+        assert process_one()
+        source = Source.objects.get()
+        assert (source.state, source.segmented_by) == ("Processed", "content")
+        assert source.documents.count() == 3
+        assert not source.documents.filter(runs__isnull=False).exists()
+        self.assertContains(
+            self.client.get(reverse("intake")), "Expected 2 documents but found 3 content-based groups.", count=3
+        )
+
+    def test_obscured_sticker_holds_only_the_merged_group_for_review(self) -> None:
+        data, groups, _ = build(5, seed=2, unstickered=range(5))
+        with pymupdf.open(stream=data, filetype="pdf") as pdf:
+            for number, group in enumerate(groups, 1):
+                worn_sticker(pdf[group[0] - 1], number, shear=0.2, scratch=0.01, cover=0.55 if number == 3 else 0.1)
+            self.assertRedirects(self.upload(pdf.tobytes()), reverse("intake"))
+        assert process_one()
+        source = Source.objects.get()
+        docs = source.documents.filter(active=True).order_by("group_position").annotate(run_count=Count("runs"))
+        assert list(docs.values_list("pages", "run_count")) == [
+            (groups[0], 1),
+            (groups[1] + groups[2], 0),
+            (groups[3], 1),
+            (groups[4], 1),
+        ]
+        self.assertContains(self.client.get(reverse("intake")), "QR stickers jump from 2 to 4", count=1)
 
     def test_full_batch_preserves_every_group_and_reupload_does_not_repeat_work(self) -> None:
         stacks = [build(10, seed=seed) for seed in range(25)]
