@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Repeat bills · Document lab{% endblock %}
+{% block content %}
+  <link rel="stylesheet" href="{% static 'review.css' %}">
+  <div id="review">
+    {% if not invoice %}
+      <a href="{% url 'search' %}">Document library</a>
+      <h1>Possible repeat bills</h1>
+      <p>These invoice numbers appear on different PDFs from the same vendor. Open a group to compare the originals and see any recorded decision.</p>
+      <section aria-label="Matching invoice numbers">
+        {% for group in page %}
+          <div class="sample">
+            <div>
+              <h2><a href="{% url 'ap_repeat' pk=group.representative %}">{{ group.supplier }} · {{ group.invoice_number }}</a></h2>
+              <span>{{ group.source_count }} original PDFs</span>
+            </div>
+          </div>
+        {% empty %}
+          <h2>No matching invoice numbers</h2>
+          <p>No vendor and invoice number recur across different PDFs in your library.</p>
+        {% endfor %}
+      </section>
+      {% if page.has_other_pages %}
+        <nav aria-label="Repeat bill pages" class="batch-links">
+          {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Previous</a>{% endif %}
+          Page {{ page.number }} of {{ page.paginator.num_pages }}
+          {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next</a>{% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <a href="{% url 'ap_repeat_list' %}">All possible repeat bills</a>
+      <h1>{{ invoice.vendor|default:"Vendor unknown" }} · {{ invoice.headers.DOC_ID|default:"Invoice number missing" }}</h1>
+      {% if other %}
+        <p>These PDFs share a vendor and invoice number. Compare the dates, amounts and originals before recording a decision.</p>
+        {% if matches|length > 1 %}
+          <form method="get">
+            <label for="compare-other">Compare {{ invoice.source.filename }} with</label>
+            <div class="rv-tools">
+              <select id="compare-other" name="other">
+                {% for match in matches %}
+                  <option value="{{ match.pk }}"
+                          {% if match.pk == other.pk %}selected{% endif %}>
+                    {{ match.source.filename }} · p. {{ match.pages.0 }} · {{ match.doc_date|default:"Date unknown" }}
+                  </option>
+                {% endfor %}
+              </select>
+              <button type="submit">Compare originals</button>
+            </div>
+          </form>
+        {% endif %}
+      {% elif not invoice.vendor or not invoice.headers.DOC_ID %}
+        <p class="notice">A vendor and invoice number are needed to check for repeat bills. Check the invoice headers against the original.</p>
+      {% else %}
+        <p class="notice">No other PDF in your library has this vendor and invoice number.</p>
+      {% endif %}
+      <div class="rv-layout">
+        {% for doc in originals %}
+          <section aria-label="Invoice from {{ doc.source.filename }}">
+            <h2>{{ doc.source.filename }}</h2>
+            <p>{{ doc.vendor|default:"Vendor unknown" }} · {{ doc.headers.DOC_ID|default:"Invoice number missing" }}</p>
+            <p>
+              Invoice date: <b>{{ doc.doc_date|date:"Y-m-d"|default:"Not recorded" }}</b>
+              · Amount: <b>{{ doc.headers.TOTAL_AMOUNT|default:doc.total_amount|default_if_none:"Not recorded" }}</b>
+            </p>
+            <p>
+              {% if doc.state == "Indexed" %}Reviewed headers{% else %}Provisional headers · Needs review{% endif %}
+              · Revision {{ doc.revision }}
+            </p>
+            <p class="rv-tools">
+              <a href="{% url 'original' pk=doc.source_id %}#page={{ doc.pages.0|default:1 }}"
+                 target="_blank"
+                 rel="noopener">Open original PDF</a>
+              · <a href="{% url 'review' pk=doc.pk %}?page={{ doc.pages.0|default:1 }}">Review invoice</a>
+              {% if doc.pk != invoice.pk and matches|length > 1 %}
+                · <a href="{% url 'ap_repeat' pk=doc.pk %}">Check its other matches</a>
+              {% endif %}
+            </p>
+            <small>Source pages {{ doc.pages|join:", "|default:"not recorded" }}</small>
+            {% if other and doc.pages %}
+              <canvas data-original="{% url 'original' pk=doc.source_id %}"
+                      data-page="{{ doc.pages.0 }}"
+                      hidden
+                      aria-label="{{ doc.source.filename }}, page {{ doc.pages.0 }}"
+                      role="img"></canvas>
+            {% endif %}
+          </section>
+        {% endfor %}
+      </div>
+      {% if other %}
+        <section aria-labelledby="decision-heading">
+          <h2 id="decision-heading">Decision for these revisions</h2>
+          {% if decision %}
+            <p><b>{{ decision.get_outcome_display }}</b> · {{ decision.reviewer.get_username }} · {{ decision.reviewed_at }}</p>
+          {% elif can_decide %}
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="other" value="{{ other.pk }}">
+              <input type="hidden" name="revision" value="{{ invoice.revision }}">
+              <input type="hidden" name="other_revision" value="{{ other.revision }}">
+              <div class="rv-tools">
+                <label for="repeat-outcome">How are these invoices related?</label>
+                <select id="repeat-outcome" name="outcome" required>
+                  <option value="">Select a decision</option>
+                  {% for value, label in choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                </select>
+                <button class="primary" type="submit">Record decision</button>
+              </div>
+            </form>
+          {% else %}
+            <p>No decision recorded. Editing access to both invoices is required.</p>
+          {% endif %}
+          <small>Both originals are retained. This decision does not post or pay an invoice.</small>
+        </section>
+        <script type="module">
+          async function preview(canvas) {
+            let task;
+            try {
+              const pdfjs = await import("{% static 'pdfjs/build/pdf.mjs' %}");
+              pdfjs.GlobalWorkerOptions.workerSrc = "{% static 'pdfjs/build/pdf.worker.mjs' %}";
+              task = pdfjs.getDocument({url: canvas.dataset.original, isEvalSupported: false});
+              const pdf = await task.promise;
+              const page = await pdf.getPage(Number(canvas.dataset.page));
+              const unit = page.getViewport({scale: 1});
+              const viewport = page.getViewport({scale: 1400 / Math.max(unit.width, unit.height)});
+              canvas.width = Math.ceil(viewport.width);
+              canvas.height = Math.ceil(viewport.height);
+              await page.render({canvasContext: canvas.getContext("2d"), viewport}).promise;
+              canvas.style.width = "100%";
+              canvas.style.height = "auto";
+              canvas.hidden = false;
+            } catch {
+              canvas.after(" Preview unavailable. Use Open original PDF.");
+            } finally {
+              await task?.destroy();
+            }
+          }
+          document.querySelectorAll("canvas[data-original]").forEach(preview);
+        </script>
+      {% endif %}
+      {% if can_edit %}
+        <p><a href="{% url 'ap_exception_create' pk=invoice.pk %}">Open AP exception for this invoice</a></p>
+      {% endif %}
+    {% endif %}
+  </div>
+{% endblock %}

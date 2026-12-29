@@ -17,7 +17,9 @@ from django.db.models import Q, prefetch_related_objects
 from django.utils import timezone
 
 from . import extraction
+from .llm_models import ModelJob
 from .models import Document, Event, Line, POReference, Projection, Run, Source, VendorAlias
+from .storage import source_bytes
 from .types import JSONObject
 
 ROW_TYPES = ("Purchase Order", "Invoice")
@@ -30,6 +32,7 @@ NUMERIC = {key for key in ROW_FIELDS if key.endswith("_QUANTITY")} | {
     "LINE_WEIGHT",
 }
 VERSION = "embedded-text-v3/schema-3"
+MODEL_VERSION = "gpt-5.4-mini/schema-1"
 MAX_ATTEMPTS = 3
 LEASE = timedelta(minutes=10)
 PERCENT = Decimal(100)
@@ -300,6 +303,10 @@ def prepare_lines(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAI
         old = existing.get(key)
         page = row["page"]
         cells = {field: clean(row.get(field)) for field in ROW_FIELDS}
+        currency = (cells["CURRENCY"] or table["currency"] or extraction.DEFAULT_CURRENCY).upper()
+        if not re.fullmatch(r"[A-Z]{3}", currency):
+            raise ValueError(f"Row {position}: use a three-letter currency code.")
+        cells["CURRENCY"] = currency
         numbers = {field: number(cells[field]) for field in NUMERIC}
         if any(cells[k] and numbers[k] is None for k in NUMERIC):
             raise ValueError(f"Row {position}: invalid decimal.")
@@ -449,9 +456,8 @@ def apply_values(doc: Document, result: JSONObject, approve: bool = False, note:
     doc.issues = [] if approve else list(dict.fromkeys(errors + warnings))
     doc.state = "Indexed" if approve else "Needs review"
     mapped = doc.paperless_id or doc.source.owner.username in settings.LAB_MAPPING.get("operators", {})
-    doc.sync_state = (
-        "Local only" if not settings.LAB_REPOSITORY_URL or not mapped else ("Pending" if approve else "Not published")
-    )
+    publish = not settings.LAB_STANDALONE and settings.LAB_REPOSITORY_URL and mapped
+    doc.sync_state = ("Pending" if approve else "Not published") if publish else "Local only"
     doc.save()
     existing = {} if proposed else {link.key: link for link in doc.links.all()}
     links: list[POReference] = []
@@ -559,14 +565,34 @@ def checked_proposal(doc: Document) -> JSONObject:
     return deepcopy(candidate)
 
 
-def run(doc: Document, kind: str | None = None) -> JSONObject:
+def run(doc: Document, kind: str | None = None) -> JSONObject | None:
     if "ambiguous_boundary" in doc.issues:
         raise ValueError("Confirm or correct page grouping before extracting this document.")
+    if settings.LAB_STANDALONE:
+        ModelJob.objects.get_or_create(
+            document=doc,
+            grouping=grouping_hash(doc),
+            revision=doc.revision,
+            prompt=MODEL_VERSION,
+            defaults={"kind": kind or ""},
+        )
+        return None
     result = extraction.extract(doc.source.analysis, doc.pages, kind)
     if "ambiguous_boundary" in result["issues"]:
         # Only explicitly confirmed groups reach extraction with this page evidence.
         result["issues"].remove("ambiguous_boundary")
     return store_run(doc, result)
+
+
+def _extract_group(doc: Document, position: int, extracted: list[Document]) -> None:
+    doc.issues = []
+    doc.group_position = position
+    result = run(doc)
+    if result is None:
+        doc.save(update_fields=["issues", "group_position"])
+    else:
+        apply_values(doc, result)
+        extracted.append(doc)
 
 
 @transaction.atomic
@@ -609,10 +635,7 @@ def group(source: Source, groups: object, actor: str, note: str = "") -> list[Do
             doc.save(update_fields=["issues"])
             pending.append(pages)
         elif tuple(pages) not in keep or "ambiguous_boundary" in doc.issues:
-            doc.issues = []
-            doc.group_position = position
-            apply_values(doc, run(doc))
-            extracted.append(doc)
+            _extract_group(doc, position, extracted)
         elif doc.group_position != position:
             doc.group_position = position
             doc.save(update_fields=["group_position"])
@@ -659,10 +682,16 @@ def _permitted(source: Source) -> bool:
 
 
 def _report(job: Source, stage: str, done: int, total: int) -> None:
-    # Autocommit write so the intake page sees it mid-job; a lost lease updates nothing.
-    Source.objects.filter(pk=job.pk, state="Processing", lease=job.lease).update(
-        progress={"stage": stage, "done": done, "total": total}
-    )
+    # Renew long-running scans only while this worker still owns the lease.
+    owned = Source.objects.filter(pk=job.pk, state="Processing", lease=job.lease)
+    progress = {"stage": stage, "done": done, "total": total}
+    if settings.LAB_STANDALONE:
+        now = timezone.now()
+        renewed = now + LEASE
+        if owned.filter(lease__gt=now).update(progress=progress, lease=renewed):
+            job.lease = renewed
+    else:
+        owned.update(progress=progress)
 
 
 def process_one(owner: User | None = None) -> bool:  # noqa: C901 -- pre-existing; see GUARDRAILS_TODO.md
@@ -694,7 +723,7 @@ def process_one(owner: User | None = None) -> bool:  # noqa: C901 -- pre-existin
     analysis = None
     try:
         analysis = job.analysis or extraction.analyze(
-            bytes(job.data), on_page=lambda done, total: _report(job, "Reading pages", done, total)
+            source_bytes(job), on_page=lambda done, total: _report(job, "Reading pages", done, total)
         )
         # Preserve completed page analysis independently of proposal annotations.
         pages = deepcopy(analysis)

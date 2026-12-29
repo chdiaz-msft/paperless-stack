@@ -8,7 +8,7 @@ scanned sideways are both wider than tall.
 Text-layer pages: the reading direction of their text lines, weighted by
 characters, is exact and needs no OCR.
 
-Scanned pages: Windows' installed English OCR reads the page at each quarter
+Scanned pages: Tesseract on Linux or Windows' English OCR reads each quarter
 turn. Sideways readings find almost no words and upside-down readings find
 fragments, so the turn with the most word-like characters wins. A scan where
 nothing reads (blank, photograph) keeps its own turn; one where the runner-up
@@ -17,8 +17,11 @@ comes close is kept but marked uncertain for review.
 
 import math
 import re
+import shutil
+import subprocess
+import sys
 from collections.abc import Sequence
-from typing import Protocol, TypedDict
+from typing import NamedTuple, Protocol, TypeAlias, TypedDict
 
 import pymupdf
 
@@ -29,6 +32,14 @@ MINIMUM = 20  # Fewer word-like characters than this at the best turn is not a r
 MARGIN = 1.5  # The best turn must read this many times more than the runner-up.
 MAJORITY = 0.6  # Share of a text layer's characters that must run one way.
 WORD_LENGTH = 3  # Shortest OCR token that counts as a word.
+MAX_OCR_PIXELS = 4_000_000
+_MAX_EDGE = 4096
+_MAX_IMAGE_PIXELS = 40_000_000
+_MAX_TSV_BYTES = 512 * 1024
+_MIN_CONFIDENCE = 50
+
+# Text, line, upright pixel box, unrotated PDF rect. JSON arrays survive a DB round trip.
+Word: TypeAlias = tuple[str, int, tuple[float, float, float, float], list[float]]
 
 
 class Orientation(TypedDict):
@@ -65,18 +76,91 @@ class OcrLine(Protocol):
 
 
 class OcrResult(Protocol):
-    """The parts of a WinRT OcrResult this app reads."""
+    """Shared subset of the local OCR engines' results."""
 
     @property
     def lines(self) -> Sequence[OcrLine]: ...
 
 
+class _Rect(NamedTuple):
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+class _Word(NamedTuple):
+    text: str
+    bounding_rect: _Rect
+    confidence: float
+
+
+class _Line(NamedTuple):
+    words: list[_Word]
+
+    @property
+    def text(self) -> str:
+        return " ".join(word.text for word in self.words)
+
+
+class _Result(NamedTuple):
+    lines: list[_Line]
+    origin: tuple[int, int]
+    matrix: pymupdf.Matrix
+
+
+def _parse_tsv(data: bytes, pixels: pymupdf.Pixmap, matrix: pymupdf.Matrix) -> _Result:
+    if len(data) > _MAX_TSV_BYTES or not data.startswith(b"level\tpage_num\t"):
+        raise ValueError("Invalid OCR output")
+    lines: dict[tuple[str, ...], _Line] = {}
+    for row in data.decode().splitlines()[1:]:
+        level, page, block, para, line, _, left, top, width, height, confidence, text = row.split("\t", 11)
+        if level != "5" or not text.strip():
+            continue
+        box = _Rect(int(left), int(top), int(width), int(height))
+        if not (0 <= box.x < box.x + box.width <= pixels.width and 0 <= box.y < box.y + box.height <= pixels.height):
+            raise ValueError("Invalid OCR coordinates")
+        lines.setdefault((page, block, para, line), _Line([])).words.append(_Word(text, box, float(confidence)))
+    return _Result(list(lines.values()), (pixels.x, pixels.y), matrix)
+
+
+def _tesseract(page: pymupdf.Page, angle: int, scale: float) -> tuple[OcrResult, pymupdf.Pixmap, pymupdf.Matrix] | None:
+    executable = shutil.which("tesseract")
+    if not executable:
+        return None
+    width, height = page.rect.width, page.rect.height
+    if not (0 < width < math.inf and 0 < height < math.inf):
+        raise ValueError("Invalid scan dimensions")
+    if sum(image[2] * image[3] for image in page.get_images()) > _MAX_IMAGE_PIXELS:
+        raise ValueError("Oversized scan")
+    scale = min(scale, _MAX_EDGE / max(width, height), math.sqrt(MAX_OCR_PIXELS / (width * height)))
+    matrix = pymupdf.Matrix(scale, scale).prerotate(angle)
+    if (page.rect * matrix).irect.get_area() > MAX_OCR_PIXELS:
+        # Outward rounding of fractional page edges can push the raster over budget.
+        matrix = pymupdf.Matrix(scale * 0.99, scale * 0.99).prerotate(angle)
+    pixels = page.get_pixmap(matrix=matrix, colorspace=pymupdf.csGRAY)
+    try:
+        completed = subprocess.run(  # noqa: S603 -- trusted executable, fixed options, no shell
+            [executable, "stdin", "stdout", "-l", "eng", "--psm", "6", "tsv"],
+            input=pixels.tobytes("png"),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=True,
+        )
+    except subprocess.SubprocessError:
+        raise RuntimeError("OCR engine failed") from None
+    return _parse_tsv(completed.stdout, pixels, matrix), pixels, matrix
+
+
 def recognize(page: pymupdf.Page, angle: int, scale: float) -> tuple[OcrResult, pymupdf.Pixmap, pymupdf.Matrix] | None:
-    """Windows OCR of the page displayed at a clockwise quarter turn.
+    """OCR of the page displayed at a clockwise quarter turn.
 
     Returns (OcrResult, pixmap, matrix), or None when no English engine is
     installed. ImportError propagates when the WinRT bindings are missing.
     """
+    if sys.platform == "linux":
+        return _tesseract(page, angle, scale)
     from winrt.windows.globalization import Language  # noqa: PLC0415 -- optional Windows-only extra
     from winrt.windows.graphics.imaging import (  # noqa: PLC0415 -- optional Windows-only extra
         BitmapPixelFormat,
@@ -102,11 +186,26 @@ def text_of(result: OcrResult) -> str:
     return "\n".join(line.text for line in result.lines).strip()
 
 
+def located_words(page: pymupdf.Page, result: OcrResult, origin: tuple[int, int], matrix: pymupdf.Matrix) -> list[Word]:
+    back = ~matrix * page.derotation_matrix
+    words: list[Word] = []
+    for number, line in enumerate(result.lines):
+        for word in line.words:
+            b = word.bounding_rect
+            x, y = origin[0] + b.x, origin[1] + b.y
+            upright = (x, y, x + b.width, y + b.height)
+            rect = pymupdf.Rect(upright) * back
+            words.append((word.text, number, upright, [round(value, 2) for value in rect.normalize()]))
+    return words
+
+
 def score(result: OcrResult) -> int:
     """Characters in word-like OCR tokens: words of three letters or more, and numbers."""
     total = 0
     for line in result.lines:
         for word in line.words:
+            if isinstance(word, _Word) and word.confidence < _MIN_CONFIDENCE:
+                continue
             token = word.text.strip(_EDGES)
             if _WORD.fullmatch(token) and len(token) >= WORD_LENGTH:
                 total += len(token)
@@ -132,7 +231,9 @@ def from_text(page: pymupdf.Page) -> Orientation | None:
     return {"angle": angle, "method": "text", "certain": weights[angle] >= MAJORITY * total}
 
 
-def from_scan(page: pymupdf.Page, scale: float = 2) -> tuple[Orientation | None, str]:
+def from_scan(
+    page: pymupdf.Page, scale: float = 2, *, evidence: list[Word] | None = None
+) -> tuple[Orientation | None, str]:
     """({"angle", "method": "ocr", "certain"}, text read at that angle) for an image-only page.
 
     Raises ImportError without the WinRT bindings; returns (None, "") without an engine.
@@ -145,7 +246,10 @@ def from_scan(page: pymupdf.Page, scale: float = 2) -> tuple[Orientation | None,
         readings[angle] = found[0]
     scores = {angle: score(result) for angle, result in readings.items()}
     best, runner_up = sorted(TURNS, key=lambda a: (-scores[a], a))[:2]
+    certain = scores[best] >= MINIMUM and scores[best] >= MARGIN * scores[runner_up]
     if scores[best] < MINIMUM:
-        return {"angle": 0, "method": "ocr", "certain": False}, text_of(readings[0])
-    certain = scores[best] >= MARGIN * scores[runner_up]
-    return {"angle": best, "method": "ocr", "certain": certain}, text_of(readings[best])
+        best = 0
+    reading = readings[best]
+    if evidence is not None and isinstance(reading, _Result):
+        evidence.extend(located_words(page, reading, reading.origin, reading.matrix))
+    return {"angle": best, "method": "ocr", "certain": certain}, text_of(reading)

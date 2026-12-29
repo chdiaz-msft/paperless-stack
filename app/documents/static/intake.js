@@ -38,7 +38,7 @@
   async function refreshBatches(ids) {
     // Re-render only the affected batch sections so the upload form keeps its selection.
     const response = await fetch(location.href, { headers: { Accept: "text/html" }, cache: "no-store" });
-    if (!response.ok) throw new Error(`Refresh failed: ${response.status}`);
+    if (!response.ok || response.redirected) throw new Error(`Refresh failed: ${response.status}`);
     const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
     const batches = new Set(
       ids.flatMap((id) =>
@@ -50,14 +50,15 @@
     for (const batch of batches) {
       const current = document.querySelector(`section[data-batch="${batch}"]`);
       const replacement = fresh.querySelector(`section[data-batch="${batch}"]`);
-      if (current && replacement) current.replaceWith(document.adoptNode(replacement));
+      if (!replacement) throw new Error("Batch unavailable.");
+      if (current) current.replaceWith(document.adoptNode(replacement));
     }
   }
 
   async function poll() {
     const articles = pending();
     if (!articles.length) return; // nothing in flight: stop until the next page load
-    const ids = [...new Set(articles.map((article) => article.dataset.source))];
+    const ids = [...new Set(articles.map((article) => article.dataset.source))].slice(0, 100);
     let delay = FAST;
     try {
       const query = ids.map((id) => `id=${encodeURIComponent(id)}`).join("&");
@@ -69,14 +70,24 @@
       const { sources } = await response.json();
       const finished = [];
       for (const article of articles) {
+        if (!ids.includes(article.dataset.source)) continue;
         const info = sources[article.dataset.source];
-        if (!info) continue;
-        update(article, info);
-        if (!ACTIVE.has(info.state)) finished.push(article.dataset.source);
+        if (!info) throw new Error("Source unavailable.");
+        if (ACTIVE.has(info.state)) update(article, info);
+        else finished.push(article.dataset.source);
       }
       if (finished.length) await refreshBatches([...new Set(finished)]);
+      document.getElementById("poll-warning")?.remove();
     } catch (error) {
       console.warn(error);
+      if (!document.getElementById("poll-warning")) {
+        const warning = document.createElement("span");
+        warning.id = "poll-warning";
+        warning.className = "error";
+        warning.setAttribute("role", "status");
+        warning.textContent = " Progress unavailable. Retrying in five seconds. Refresh to check your sign-in.";
+        live.append(warning);
+      }
       delay = SLOW; // server busy or restarting: back off, keep the last known state
     }
     setTimeout(poll, delay);

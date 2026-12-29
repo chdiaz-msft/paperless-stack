@@ -36,6 +36,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "documents.pilot.pilot_context",
             ]
         },
     }
@@ -57,6 +58,7 @@ LAB_RECEIVER_NAMES: list[str] = ["Pacoa"]
 LAB_REPOSITORY_URL = ""
 LAB_REPOSITORY_TOKEN = ""
 LAB_MAPPING: dict[str, Any] = {}
+LAB_STANDALONE = False
 
 # django-migration-linter: migrations that predate the guardrails are listed in
 # GUARDRAILS_TODO.md; new migrations are always linted.

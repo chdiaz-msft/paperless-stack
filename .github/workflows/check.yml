@@ -13,6 +13,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  prototype:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate infrastructure without an Azure account
+        run: |
+          for template in infra/prototype/*.bicep; do
+            az bicep build --file "$template" --stdout >/dev/null
+          done
+          for parameters in infra/prototype/*.bicepparam; do
+            az bicep build-params --file "$parameters" --stdout >/dev/null
+          done
+      - name: Build and check the Linux release
+        run: |
+          docker build --tag lab:check app
+          docker run --rm --entrypoint python \
+            -e DJANGO_SETTINGS_MODULE=poc.settings.prod -e LAB_STANDALONE=true \
+            -e DJANGO_SECRET_KEY="$(openssl rand -hex 48)" -e DJANGO_ALLOWED_HOSTS='["lab.example.invalid"]' \
+            lab:check manage.py check --deploy --fail-level WARNING
+
   # Make "check" a required status check on main (Settings -> Branches -> branch protection).
   check:
     runs-on: ubuntu-latest

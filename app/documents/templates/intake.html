@@ -5,25 +5,55 @@
   {% if perms.documents.change_document %}
     <form class="panel" method="post" enctype="multipart/form-data">
       {% csrf_token %}
-      <h2>Upload synthetic PDFs</h2>
-      <p>Local evaluation only. Up to 25 files, 25 MiB and 200 pages per PDF.</p>
+      {% if standalone %}
+        <h2>Upload PDFs</h2>
+        <p>Keep the original until you receive confirmation. Accepted files are retained for seven years.</p>
+      {% else %}
+        <h2>Upload synthetic PDFs</h2>
+      {% endif %}
+      <p>
+        {% if demo %}
+          Only the verified PDFs in <code>phase1\fixtures</code> are accepted.
+        {% elif not standalone %}
+          Local evaluation only.
+        {% endif %}
+        Up to {% if standalone %}5{% else %}25{% endif %} files, 25 MiB and 200 pages per PDF.
+      </p>
       <input type="file"
              name="pdf"
              accept="application/pdf"
              multiple
              required
              aria-label="Choose PDFs">
-      <button type="submit">Queue files</button>
+      <button type="submit" class="primary">Queue files</button>
     </form>
+    {% if demo %}
+      <form method="post" class="panel sample">
+        {% csrf_token %}
+        <div>
+          <h3>Try a fresh purchase order</h3>
+          Three synthetic PDFs, including a mixed shipping packet. Each run creates a new PO and leaves previous work intact.
+        </div>
+        <button type="submit" name="sample" value="1">Queue sample batch</button>
+      </form>
+    {% endif %}
   {% endif %}
   <p id="intake-live"
      data-status-url="{% url 'intake_status' %}">Progress updates automatically while files are processed. <a href="{% url 'intake' %}">Refresh batches</a></p>
   {% for batch in batches %}
     <section class="panel" data-batch="{{ batch.pk }}">
       <h2>
-        {{ batch.created_at|date:"Y-m-d H:i:s" }} UTC · {{ batch.uploads.all|length }} files
+        {{ batch.created_at|date:"Y-m-d H:i:s T" }} · {{ batch.uploads.all|length }} files
         · {{ batch.source_count }} unique sources · {{ batch.document_count }} logical documents
       </h2>
+      {% if batch.po_keys %}
+        <div class="batch-links">
+          Open PO file
+          {% for key in batch.po_keys %}
+            <a href="{% url 'search' %}?po={{ key|urlencode }}&amp;mode=exact">{{ key }}</a>
+          {% endfor %}
+        </div>
+      {% endif %}
       <small>Batch {{ batch.pk }}</small>
       {% for upload in batch.uploads.all %}
         <article{% if upload.source %} data-source="{{ upload.source.pk }}" data-state="{{ upload.source.state }}"{% endif %}>
@@ -47,9 +77,17 @@
                 {% endif %}
               {% endif %}
               {% for doc in source.current %}
-                <p><a href="{% url 'review' doc.pk %}">{{ doc.doc_type|default:"Unclassified" }} · pp. {{ doc.pages|join:", " }}</a> — {{ doc.state }} · {{ doc.sync_state }}</p>
+                <div class="batch-doc">
+                  <a href="{% url 'review' doc.pk %}">{{ doc.doc_type|default:"Unclassified" }} · pp. {{ doc.pages|join:", " }}</a>
+                  <span>{{ doc.headers.PO_NUMBER|join:", "|default:"No PO reference" }}</span>
+                  <span>{{ doc.state }} · {{ doc.sync_state }}</span>
+                  {% if doc.issues %}
+                    <a class="flag"
+                       href="{% url 'review' doc.pk %}?issue={{ doc.issues.0|urlencode:'' }}">{{ doc.first_issue }}</a>
+                  {% endif %}
+                </div>
                 {% if "ambiguous_boundary" in doc.issues %}
-                  <p class="error">Ambiguous boundary: confirm or correct page grouping before extraction.</p>
+                  <p class="flag">Ambiguous boundary: confirm or correct page grouping before extraction.</p>
                 {% endif %}
               {% endfor %}
             {% endif %}

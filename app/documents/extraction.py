@@ -1,6 +1,7 @@
 """Text-layer and optional offline OCR extraction for the two synthetic layouts."""
 
 import re
+import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date
@@ -9,7 +10,7 @@ from typing import Any, NotRequired, TypeAlias, TypedDict
 import pymupdf
 
 from . import orientation
-from .orientation import Orientation
+from .orientation import MAX_OCR_PIXELS, Orientation, Word
 
 ROW_FIELDS = (
     "LINE_NUMBER",
@@ -53,9 +54,11 @@ _DESCRIPTION_CONTINUED = re.compile(r"^description continued:\s*(.+)$", re.I)
 _PDF_ERRORS = (RuntimeError, ValueError, pymupdf.mupdf.FzErrorBase)
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 MAX_PAGES = 200
-MAX_OCR_PIXELS = 4_000_000
+_MAX_EVIDENCE_WORDS = 40_000
 MAX_FIELD_LENGTH = 1000
 TABLE_COLUMNS = 8
+DEFAULT_CURRENCY = "USD"
+CURRENCIES = ("USD", "CAD", "EUR", "GBP", "AUD", "NZD", "JPY", "CHF", "CNY", "HKD", "SGD", "MXN", "INR")
 PLACEHOLDERS = {
     "IN BODY",
     "N/A",
@@ -80,6 +83,7 @@ class Page(TypedDict):
     rotation: NotRequired[int | None]
     orientation: NotRequired[Orientation | None]
     method: NotRequired[str]
+    ocr_words: NotRequired[list[Word]]
 
 
 class TableContext(TypedDict):
@@ -111,10 +115,10 @@ def canonical_type(value: str) -> str:
     return _TITLES.get(value.strip().casefold(), "")
 
 
-def _read_scan(page: pymupdf.Page) -> tuple[Orientation | None, str]:
-    """(orientation, text) of an image-only page, using only Windows' installed English OCR."""
+def _read_scan(page: pymupdf.Page, evidence: list[Word]) -> tuple[Orientation | None, str]:
+    """(orientation, text) of an image-only page, using the local English engine."""
     try:
-        return orientation.from_scan(page)
+        return orientation.from_scan(page, evidence=evidence)
     except ImportError:
         return None, ""
 
@@ -164,7 +168,8 @@ def _verified_continuation(  # noqa: C901, PLR0911, PLR0912 -- pre-existing; see
     if not last_id.isdigit() or not description.endswith(last_id):
         return ""
     prefix = description.removesuffix(last_id)
-    items = re.findall(rf"^{re.escape(prefix)}(\d+)$", text, re.MULTILINE)
+    # Tesseract sometimes reads a leading quote. The full raster still has to match.
+    items = re.findall(rf"^['\u2018]?{re.escape(prefix)}(\d+)$", text, re.MULTILINE)
     if not items or first + len(items) * 2 != len(lines) - 1:
         return ""
     for index, item in enumerate(items):
@@ -214,6 +219,7 @@ def analyze(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TOD
     except _PDF_ERRORS as error:
         raise InvalidPDFError("Unreadable PDF") from error
     pages: list[Page] = []
+    remaining_words = _MAX_EVIDENCE_WORDS
     with pdf:
         if pdf.needs_pass or pdf.is_encrypted or (pdf.metadata or {}).get("encryption"):
             raise InvalidPDFError("Encrypted PDF")
@@ -226,6 +232,7 @@ def analyze(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TOD
             rotation: int | None = None
             upright: Orientation | None = None
             method = "embedded"
+            evidence: list[Word] = []
             try:
                 page = pdf[index]
                 rotation = page.rotation
@@ -237,7 +244,7 @@ def analyze(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TOD
                     if page.get_images():
                         issues.append("image_only")
                         try:
-                            upright, text = _read_scan(page)
+                            upright, text = _read_scan(page, evidence)
                             if text:
                                 method = "offline_ocr"
                                 if not upright or not upright["certain"]:
@@ -271,6 +278,13 @@ def analyze(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TOD
                     "method": method if text else "none",
                 }
             )
+            if sys.platform == "linux" and "image_only" in issues:
+                # Never retry OCR in a web request, even after a failed or oversized reading.
+                if len(evidence) > remaining_words:
+                    issues.append("ocr_evidence_limit")
+                    evidence = []
+                pages[-1]["ocr_words"] = evidence
+                remaining_words -= len(evidence)
             if on_page:
                 on_page(index + 1, pdf.page_count)
     return pages
@@ -280,12 +294,24 @@ def _lines(page: Page) -> list[str]:
     return [line.strip() for line in page["text"].splitlines() if line.strip()]
 
 
+_PRINTED_LABELS = {
+    "CUSTOMER PO": "PO_NUMBER",
+    "PO NUMBER": "PO_NUMBER",
+    "VENDOR NAME": "VENDOR_NAME",
+    "DOCUMENT DATE": "DOC_DATE",
+    "TOTAL AMOUNT": "TOTAL_AMOUNT",
+    "INVOICE NUMBER": "DOC_ID",
+    "BOL NUMBER": "BOL_NUMBER",
+    "SHIPMENT NUMBER": "SHIPMENT_NO",
+}
+
+
 def _labels(lines: list[str]) -> Iterator[tuple[str, str]]:
     for line in lines:
         key, sep, value = line.partition(":")
         if sep and value.strip():
             key = key.strip().upper()
-            yield "PO_NUMBER" if key == "CUSTOMER PO" else key, value.strip()
+            yield _PRINTED_LABELS.get(key, key), value.strip()
 
 
 def _titles(lines: list[str]) -> set[str]:
@@ -456,7 +482,7 @@ def table_context(pages: list[Page], numbers: list[int]) -> TableContext:
         "minimum": minimum,
         "adjustments": amounts,
         "issues": issues,
-        "currency": next(iter(currencies)) if len(currencies) == 1 else None,
+        "currency": next(iter(currencies)) if len(currencies) == 1 else None if currencies else DEFAULT_CURRENCY,
     }
 
 
@@ -598,6 +624,11 @@ def extract(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TOD
         if not current and key != "DOC_TYPE":
             name = {"PO_NUMBER": "po", "DOC_DATE": "date", "VENDOR_NAME": "vendor"}.get(key, key.lower())
             issues.append(f"missing_required_{name}")
+    currency = table_context(pages, numbers)["currency"]
+    for row, refs in zip(rows, row_evidence, strict=True):
+        if not row["CURRENCY"]:
+            row["CURRENCY"] = currency
+            refs.pop("CURRENCY", None)
     return {
         "doc_type": kind,
         "headers": headers,

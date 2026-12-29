@@ -1,0 +1,9 @@
+<input type="hidden" name="invoice_revision" value="{{ doc.revision }}">
+<input type="hidden"
+       name="source_revision"
+       value="{{ doc.source.revision }}">
+{% if case %}
+  <input type="hidden" name="revision" value="{{ case.revision }}">
+{% else %}
+  <input type="hidden" name="creation_token" value="{{ token }}">
+{% endif %}

@@ -37,6 +37,54 @@ let regions = { headers: {}, rows: {}, orientation: {} };
 const upright = (number) => data.orientation[number] ?? regions.orientation[number] ?? 0;
 let shown = null; // The rendered page: its number, pdf.js page, viewport and highlight layer.
 let marked = null; // The highlighted value: {page, rects, reveal}. Rects are unrotated top-left PDF points.
+// Fallback when regions have no position: {page, value} or {page, line, product} matched in the text layer.
+let cue;
+
+// Highlight only a unique, literal text-layer match on the recorded evidence page.
+function markEvidence() {
+  sheet.querySelector(".source-match")?.remove();
+  const label = `Page ${current} · ${data.pages.includes(current) ? "Current document" : "Other group"}`;
+  status.textContent = label;
+  if (cue?.page !== current) return;
+  // PDF.js can emit each column of a printed row as a separate span.
+  const lines = [[]];
+  for (const node of sheet.querySelectorAll(".rv-text > :is(span,br)")) {
+    if (node.tagName === "BR") lines.push([]);
+    else lines.at(-1).push(node);
+  }
+  const matches = lines.filter((line) => {
+    const text = line
+      .map((span) => span.textContent)
+      .join("")
+      .trim();
+    if (cue.line) {
+      const cells = text.split("|").map((value) => value.trim());
+      return cells.length === 8 && cells[0] === cue.line && cells[1] === cue.product;
+    }
+    return cue.value && (text === cue.value || text.endsWith(`: ${cue.value}`));
+  });
+  if (matches.length !== 1) return;
+  const range = new Range();
+  range.setStartBefore(matches[0][0]);
+  range.setEndAfter(matches[0].at(-1));
+  const bounds = range.getBoundingClientRect();
+  const origin = sheet.getBoundingClientRect();
+  const marker = element("div");
+  marker.className = "source-match";
+  marker.setAttribute("aria-hidden", "true");
+  Object.assign(marker.style, {
+    top: `${bounds.top - origin.top}px`,
+    left: `${bounds.left - origin.left}px`,
+    width: `${bounds.width}px`,
+    height: `${bounds.height}px`,
+  });
+  sheet.append(marker);
+  status.textContent = `${label} · ${cue.line ? "Printed row" : "Source text"} highlighted`;
+  const frame = scroll.getBoundingClientRect();
+  if (bounds.top < frame.top || bounds.bottom > frame.bottom) {
+    scroll.scrollTop += bounds.top - frame.top - frame.height / 3;
+  }
+}
 
 async function showPage(number = current) {
   if (!Number.isInteger(number) || number < 1 || number > data.page_count) return;
@@ -85,6 +133,7 @@ async function showPage(number = current) {
     status.textContent = `Page ${number} · ${data.pages.includes(number) ? "Current document" : "Other group"}`;
     const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport });
     await layer.render();
+    if (id === renderId) markEvidence();
   } catch {
     if (id === renderId)
       status.textContent = sheet.firstChild
@@ -151,16 +200,27 @@ function drawMark() {
 // Highlight where a value was found on its source page, or clear the highlight.
 function mark(region, rects = region?.rects) {
   marked = region && rects?.length ? { page: region.page, rects, reveal: true } : null;
+  if (marked) {
+    // A located value replaces any text-layer fallback highlight.
+    cue = null;
+    sheet.querySelector(".source-match")?.remove();
+  }
   if (marked && current !== marked.page) showPage(marked.page);
   else drawMark();
 }
 
-function evidence(page) {
-  return button(`p. ${page}`, () => showPage(page), `View source page ${page}`);
+function evidence(page, target) {
+  return button(`p. ${page}`, () => followEvidence(page, target), `View source page ${page}`);
 }
 
-function followEvidence(page) {
+function followEvidence(page, target) {
+  cue = target && { page, ...target };
+  if (cue && marked) {
+    marked = null;
+    drawMark();
+  }
   if (current !== page) showPage(page);
+  else if (sheet.querySelector(".rv-text")) markEvidence();
 }
 
 const headers = copy(data.headers);
@@ -171,20 +231,26 @@ function headerKeys() {
 function renderHeaders() {
   const fields = $("#review-headers");
   fields.replaceChildren();
-  const changed = type.value !== data.doc_type;
+  const changed = !data.standalone && type.value !== data.doc_type;
+  if (data.standalone) {
+    $("#line-items").hidden = !["Invoice", "Purchase Order"].includes(type.value) && !rows.length;
+  }
   $("#type-notice").hidden = !changed;
   const pending = changed || locked;
   for (const btn of form.querySelectorAll('[value="save"], [value="approve"]')) btn.disabled = pending;
-  for (const control of form.querySelectorAll("#add-row, #review-rows select, #review-rows .rv-actions button")) {
+  for (const control of form.querySelectorAll(
+    "#add-row, #line-currency, #review-rows select, #review-rows .rv-actions button",
+  )) {
     control.disabled = !data.can_edit || pending;
   }
   for (const input of body.querySelectorAll("input")) input.readOnly = !data.can_edit || pending;
   for (const key of headerKeys()) {
     const block = element("div");
-    const label = element("label", key);
+    const label = element("label", fieldLabel(key));
     const multiline = key === "PO_NUMBER";
     const input = element(multiline ? "textarea" : "input");
     input.id = label.htmlFor = `header-${key}`;
+    input.setAttribute("aria-label", key);
     if (key === "DOC_DATE") input.type = "date";
     if (key === "TOTAL_AMOUNT") input.inputMode = "decimal";
     input.value = multiline ? (headers[key] ?? []).join("\n") : (headers[key] ?? "");
@@ -194,14 +260,15 @@ function renderHeaders() {
     };
     block.append(label);
     const source = data.evidence[key];
-    if (source) block.append(evidence(source));
+    const target = source ? { value: multiline ? (data.headers[key] ?? []).join(", ") : data.headers[key] } : undefined;
+    if (source) block.append(evidence(source, target));
     const locate = () => {
       const located = regions.headers[key] ?? {}; // Looked up late: regions load after the page.
       // A PO list highlights the PO on the caret's line. Edited values keep no position.
       const caretLine = input.value.slice(0, input.selectionStart).split("\n").length - 1;
       const region = located[multiline ? input.value.split("\n")[caretLine]?.trim() : data.headers[key]];
       mark(region);
-      if (!region && source) followEvidence(source);
+      if (!region) followEvidence(source ?? current, target);
     };
     input.onfocus = locate;
     if (multiline) input.onclick = input.onkeyup = locate;
@@ -210,7 +277,15 @@ function renderHeaders() {
       block.append(element("small", "One PO per line. Remove a line to unlink it when saved."));
       for (const link of data.po_links) {
         const item = element("div");
-        item.append(element("small", `${link.key} · ${link.reviewed ? "Reviewed" : "Provisional"} · ${link.origin} `));
+        const file = element("a", link.key);
+        file.href = `/?po=${encodeURIComponent(link.key)}&mode=exact`;
+        item.append(
+          file,
+          element(
+            "small",
+            ` · ${link.reviewed && data.state === "Indexed" ? "Reviewed" : "Provisional"} · ${link.origin} `,
+          ),
+        );
         if (link.page) item.append(evidence(link.page));
         block.append(item);
       }
@@ -218,12 +293,88 @@ function renderHeaders() {
     fields.append(block);
   }
 }
-if (data.evidence.DOC_TYPE) type.before(evidence(data.evidence.DOC_TYPE));
-type.onfocus = () => mark(regions.headers.DOC_TYPE?.[data.doc_type]);
+const typeTarget = { value: data.doc_type };
+if (data.evidence.DOC_TYPE) type.before(evidence(data.evidence.DOC_TYPE, typeTarget));
+type.onfocus = () => {
+  const region = regions.headers.DOC_TYPE?.[data.doc_type];
+  mark(region);
+  if (!region && data.evidence.DOC_TYPE) followEvidence(data.evidence.DOC_TYPE, typeTarget);
+};
 type.onchange = renderHeaders;
 
 const rows = copy(data.rows);
+const currency = $("#line-currency");
+const defaultCurrency = data.table?.currency ?? "USD";
+for (const row of rows) row.CURRENCY ||= defaultCurrency;
+function currencyOptions(select, value) {
+  for (const code of new Set([...data.currencies, ...(value ? [value] : [])])) {
+    select.add(new Option(code, code));
+  }
+  select.value = value;
+}
+function renderCurrency() {
+  if (!currency) return;
+  const values = new Set(rows.map((row) => row.CURRENCY));
+  const value = values.size === 1 ? [...values][0] : rows.length ? "" : defaultCurrency;
+  currency.replaceChildren();
+  if (!value) currency.add(new Option("Mixed currencies", ""));
+  currencyOptions(currency, value);
+}
+if (currency) {
+  currency.onchange = () => {
+    if (!currency.value) return;
+    for (const row of rows) row.CURRENCY = currency.value;
+    renderRows();
+  };
+}
 const body = $("#review-rows tbody");
+const rowView = $("#row-view");
+const savedRows = new Map(data.rows.map((row) => [row.id, row]));
+function rowCue(row) {
+  const saved = savedRows.get(row.id);
+  if (!saved?.LINE_NUMBER || !saved.INTERNAL_PRODUCT_NUMBER) return;
+  return { line: saved.LINE_NUMBER, product: saved.INTERNAL_PRODUCT_NUMBER };
+}
+// Rows keep the position they were extracted at, while they stay on that page.
+function rowRegion(row) {
+  const located = row.id ? regions.rows[row.id] : null;
+  return located?.page === row.page ? located : null;
+}
+function locateRow(row) {
+  const region = rowRegion(row);
+  mark(region);
+  if (!region) followEvidence(row.page, rowCue(row));
+}
+let singleRow = false;
+let activeRow = 0;
+for (const th of $("#review-rows thead").querySelectorAll("th")) {
+  if (data.row_fields.includes(th.textContent)) th.textContent = fieldLabel(th.textContent);
+}
+
+function selectRow(index) {
+  activeRow = Math.max(0, Math.min(index, rows.length - 1));
+  if (!rows.length) singleRow = false;
+  rowView.disabled = !rows.length;
+  rowView.textContent = singleRow ? "Show table" : "One row at a time";
+  $("#row-nav").hidden = !singleRow;
+  $("#line-items").classList.toggle("single", singleRow);
+  for (const tr of body.rows) tr.hidden = singleRow && tr.sectionRowIndex !== activeRow;
+  if (!singleRow) return;
+  $("#row-position").textContent = `Row ${activeRow + 1} of ${rows.length}`;
+  $("#previous-row").disabled = activeRow === 0;
+  $("#next-row").disabled = activeRow === rows.length - 1;
+  locateRow(rows[activeRow]);
+}
+rowView.onclick = () => {
+  singleRow = !singleRow;
+  selectRow(activeRow);
+};
+$("#previous-row").onclick = () => selectRow(activeRow - 1);
+$("#next-row").onclick = () => selectRow(activeRow + 1);
+body.addEventListener("focusin", (event) => {
+  activeRow = event.target.closest("tr").sectionRowIndex;
+});
+
 function pagesOf(row) {
   return row.pages ?? data.row_details[row.id]?.pages ?? [row.page];
 }
@@ -234,6 +385,7 @@ function assignPages(row, selected) {
 
 function renderRows(focusIndex) {
   body.replaceChildren();
+  renderCurrency();
   $("#row-count").textContent = `(${rows.length})`;
   rows.forEach((row, index) => {
     const tr = body.insertRow();
@@ -256,9 +408,10 @@ function renderRows(focusIndex) {
       renderRows(index);
     };
     const source = tr.insertCell();
+    source.dataset.field = "Source page";
     source.append(
       page,
-      button("View", () => showPage(row.page), `View ${label} source`),
+      button("View", () => locateRow(row), `View ${label} source`),
     );
     if (data.pages.length > 1) {
       const coverage = element("select");
@@ -282,25 +435,31 @@ function renderRows(focusIndex) {
     }
     const detail = data.row_details[row.id];
     for (const key of data.row_fields) {
-      const input = element("input");
+      const input = element(key === "CURRENCY" ? "select" : "input");
       input.setAttribute("aria-label", `${label} ${key}`);
       input.value = row[key] ?? "";
       input.readOnly = locked;
+      if (key === "CURRENCY") {
+        currencyOptions(input, row[key] ?? defaultCurrency);
+        input.disabled = locked;
+      }
       if (data.numeric.includes(key)) input.inputMode = "decimal";
       const refs = detail?.evidence.fields?.[key] ?? [];
       input.onfocus = () => {
-        // Rows keep the position they were extracted at, while they stay on that page.
-        const located = row.id ? regions.rows[row.id] : null;
-        const region = located?.page === row.page ? located : null;
+        const region = rowRegion(row);
         mark(region, region?.cells[key] ?? region?.rects);
-        if (!region) followEvidence(refs.find((n) => pagesOf(row).includes(n)) ?? row.page);
+        if (!region) {
+          followEvidence(refs.find((n) => pagesOf(row).includes(n)) ?? row.page, refs.length ? rowCue(row) : undefined);
+        }
       };
       input.oninput = () => {
         row[key] = input.value || null;
+        if (key === "CURRENCY") renderCurrency();
       };
       const cell = tr.insertCell();
+      cell.dataset.field = fieldLabel(key);
       cell.append(input);
-      for (const n of refs) cell.append(evidence(n));
+      for (const n of refs) cell.append(evidence(n, rowCue(row)));
       if (detail?.overrides.includes(key)) cell.append(element("small", "Corrected"));
     }
     if (!locked) {
@@ -328,6 +487,7 @@ function renderRows(focusIndex) {
             row.parents ??= row.id ? [row.id] : [];
             rows.splice(index + 1, 0, {
               ...blank,
+              CURRENCY: row.CURRENCY,
               page: row.page,
               pages: [...pagesOf(row)],
               parents: [...row.parents],
@@ -376,10 +536,12 @@ function renderRows(focusIndex) {
       );
     }
   });
+  selectRow(focusIndex ?? activeRow);
   if (focusIndex != null) (body.rows[focusIndex]?.querySelector("input") ?? $("#add-row")).focus();
 }
 $("#add-row")?.addEventListener("click", () => {
   const row = Object.fromEntries(data.row_fields.map((field) => [field, null]));
+  row.CURRENCY = currency?.value || defaultCurrency;
   row.page = data.pages.includes(current) ? current : data.pages[0];
   rows.push(row);
   renderRows(rows.length - 1);
@@ -528,6 +690,7 @@ function goToIssue(issue) {
   if (rowMatch) {
     const row = data.rows[Number(rowMatch[1]) - 1];
     const tr = [...body.rows].find((item) => item.dataset.row === row?.id);
+    if (tr) selectRow(tr.sectionRowIndex);
     const quantity = data.doc_type === "Invoice" ? "INVOICED_QUANTITY" : "ORDERED_QUANTITY";
     const field = message.includes("discount percent")
       ? "DISCOUNT_PERCENT"
@@ -578,7 +741,7 @@ const issueNames = {
   orientation_uncertain: "Check which way up the scanned page reads",
   unknown_type: "Choose a document type and rerun extraction",
 };
-for (const issue of issues) {
+for (const issue of new Set([...blockers, ...(data.display_issues ?? data.issues)])) {
   const item = element("li");
   const label =
     issueNames[issue] ??
@@ -595,12 +758,134 @@ for (const issue of issues) {
 const query = new URLSearchParams(location.search);
 if (issues.has(query.get("issue"))) goToIssue(query.get("issue"));
 else if (query.has("grouping")) goToIssue("grouping");
-else if (query.has("row")) goToIssue(`Row ${Number(query.get("row"))}:`);
-else if (query.has("field")) goToIssue(query.get("field"));
+else if (query.has("row")) {
+  singleRow = true;
+  goToIssue(`Row ${Number(query.get("row"))}:`);
+} else if (query.has("field")) goToIssue(query.get("field"));
 if (query.has("page")) showPage(Number(query.get("page")));
 
-form.querySelectorAll(".rv-audit").forEach((records, index) => {
-  const { before, after } = data.history[index];
+form.querySelector('[href="#review-history"]').addEventListener("click", (event) => {
+  event.preventDefault();
+  $("#review-history").open = true;
+  focusTarget($("#review-history > summary"));
+});
+
+const actionNames = {
+  save: "Changes saved",
+  approve: "Review approved",
+  rerun: "Extraction rerun",
+  accept: "Proposal accepted",
+  discard: "Saved values kept",
+  retry_sync: "Sync retried",
+  Grouped: "Source pages grouped",
+  Extracted: "Values extracted",
+};
+const eventTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "long",
+});
+
+function fieldLabel(key) {
+  return key
+    .toLowerCase()
+    .replaceAll("_", " ")
+    .replace(/^./, (c) => c.toUpperCase())
+    .replace(/\b(po|sku|uom|upc)\b/gi, (word) => word.toUpperCase());
+}
+
+function describeChanges(records, before, after) {
+  const table = element("table");
+  table.className = "rv-changes";
+  const head = table.createTHead().insertRow();
+  for (const label of ["Field", "Before", "After"]) {
+    const th = element("th", label);
+    th.scope = "col";
+    head.append(th);
+  }
+  const body = table.createTBody();
+  function change(label, prior, next, oldPage, newPage) {
+    if (JSON.stringify(prior) === JSON.stringify(next)) return;
+    const row = body.insertRow();
+    const field = element("th", label);
+    field.scope = "row";
+    row.append(field);
+    for (const [value, page] of [
+      [prior, oldPage],
+      [next, newPage],
+    ]) {
+      const cell = row.insertCell();
+      const text = Array.isArray(value) ? value.join("\n") : value;
+      if (text == null || text === "") cell.append(element("small", "None"));
+      else cell.textContent = text;
+      if (page) cell.append(evidence(page));
+    }
+  }
+  if (Array.isArray(before) && after?.groups) {
+    const describe = (groups) => groups.map((pages, i) => `${i + 1}: ${pages.join(", ")}`);
+    change("Page groups", describe(before), describe(after.groups));
+  } else if (before?.headers && after?.headers) {
+    change("Review state", before.state, after.state);
+    change("Document type", before.doc_type, after.doc_type, before.evidence?.DOC_TYPE, after.evidence?.DOC_TYPE);
+    for (const key of new Set([...Object.keys(before.headers), ...Object.keys(after.headers)])) {
+      if (key !== "DOC_TYPE") {
+        change(fieldLabel(key), before.headers[key], after.headers[key], before.evidence?.[key], after.evidence?.[key]);
+      }
+    }
+    describeRowChanges(before, after, change);
+    if (!body.rows.length)
+      records.before(element("small", "No changes to review state, header values or line item values."));
+  } else if (before?.state && after?.state) {
+    change("Sync state", before.state, after.state);
+  }
+  if (body.rows.length) records.before(table);
+}
+
+function describeRowChanges(before, after, change) {
+  const index = (rows) => new Map(rows.map((row, i) => [row.id, { row, number: i + 1 }]));
+  const previous = index(before.rows ?? []);
+  const current = index(after.rows ?? []);
+  const names = { split: "Split", merge: "Merge", add: "Added", delete: "Removed" };
+  const labels = (ids, rows) => ids.map((id) => `Row ${rows.get(id)?.number ?? "unknown"}`);
+  for (const edge of after.row_changes ?? []) {
+    change(names[edge.action] ?? edge.action, labels(edge.from, previous), labels(edge.to, current));
+  }
+
+  // Row numbers can change. Compare values only across a shared, saved row ID.
+  const retained = [...previous.keys()].filter((id) => current.has(id));
+  let position = 0;
+  for (const id of new Set([...current.keys(), ...previous.keys()])) {
+    const old = previous.get(id);
+    const next = current.get(id);
+    const prior = old?.row;
+    const row = next?.row;
+    const label = !old ? `Added row ${next.number}` : !next ? `Removed row ${old.number}` : `Row ${next.number}`;
+    if (old && next && retained[position++] !== id) change(`${label} position`, old.number, next.number);
+    change(`${label} page`, prior?.page, row?.page);
+    const oldDetail = before.row_details?.[id];
+    const newDetail = after.row_details?.[id];
+    const oldPages = oldDetail?.pages;
+    const newPages = newDetail?.pages;
+    if (oldPages?.length > 1 || newPages?.length > 1) {
+      change(`${label} coverage`, oldPages?.join(", "), newPages?.join(", "));
+    }
+    for (const key of data.row_fields) {
+      change(
+        `${label} · ${fieldLabel(key)}`,
+        prior?.[key] ?? null,
+        row?.[key] ?? null,
+        oldDetail?.evidence?.fields?.[key]?.[0],
+        newDetail?.evidence?.fields?.[key]?.[0],
+      );
+    }
+  }
+}
+
+form.querySelectorAll(".rv-event").forEach((event, index) => {
+  const { action, before, after, time } = data.history[index];
+  event.querySelector("summary strong").textContent = actionNames[action] ?? action;
+  event.querySelector("time").textContent = eventTime.format(new Date(time));
+  const records = event.querySelector(".rv-audit");
+  event.addEventListener("toggle", () => describeChanges(records, before, after), { once: true });
   records.addEventListener(
     "toggle",
     () => {
@@ -613,31 +898,6 @@ form.querySelectorAll(".rv-audit").forEach((records, index) => {
     },
     { once: true },
   );
-  if (!before?.headers || !after?.headers) return;
-  const changes = element("ul");
-  const format = (value) => (Array.isArray(value) ? value.join(", ") : value) || "—";
-  function change(field, prior, next) {
-    if (format(prior) !== format(next)) {
-      changes.append(element("li", `${field}: ${format(prior)} → ${format(next)}`));
-    }
-  }
-  change("Type", before.doc_type, after.doc_type);
-  change("Review", before.state, after.state);
-  for (const key of new Set([...Object.keys(before.headers), ...Object.keys(after.headers)])) {
-    change(key, before.headers[key], after.headers[key]);
-  }
-  const previous = new Map(before.rows.map((row) => [row.id, row]));
-  after.rows.forEach((row, i) => {
-    const prior = previous.get(row.id);
-    if (!prior) changes.append(element("li", `Added row ${i + 1}`));
-    else
-      for (const field of ["page", ...data.row_fields]) {
-        change(`Row ${i + 1} ${field}`, prior[field], row[field]);
-      }
-    previous.delete(row.id);
-  });
-  if (previous.size) changes.append(element("li", `Removed ${previous.size} prior row(s)`));
-  if (changes.childElementCount) records.before(changes);
 });
 
 function valuesChanged() {
@@ -707,7 +967,7 @@ form.onsubmit = (event) => {
   event.preventDefault();
   const action = event.submitter?.value;
   if (!data.can_edit || !action || form.inert) return;
-  if (["save", "approve"].includes(action) && type.value !== data.doc_type) return;
+  if (!data.standalone && ["save", "approve"].includes(action) && type.value !== data.doc_type) return;
   if ((action === "regroup" || (action === "approve" && data.issues.length)) && !note.value.trim()) {
     note.setCustomValidity("Enter a review note before continuing.");
     note.reportValidity();
@@ -737,7 +997,8 @@ form.onsubmit = (event) => {
     warnings.push("Replace saved fields and rows with this proposal?");
   }
   if (action === "regroup") warnings.push("Re-extract changed groups and retire their current values?");
-  if (action !== "rerun" && type.value !== data.doc_type) warnings.push("Your type selection will not be applied.");
+  if (!["rerun", "save", "approve"].includes(action) && type.value !== data.doc_type)
+    warnings.push("Your type selection will not be applied.");
   if (!["save", "approve"].includes(action) && valuesChanged()) {
     warnings.push("Unsaved edits to fields and rows will be lost.");
   }

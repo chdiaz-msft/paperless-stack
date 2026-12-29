@@ -1,36 +1,136 @@
 {% extends "base.html" %}
 {% load static %}
+{% block title %}{% if queue %}Review queue{% else %}Library{% endif %}{% if po %} · PO {{ po }}{% endif %} · Document lab{% endblock %}
 {% block content %}
   <link rel="stylesheet" href="{% static 'search.css' %}">
+  <link rel="stylesheet" href="{% static 'preview.css' %}">
+  <script src="{% static 'preview.js' %}" type="module"></script>
   <section class="library">
     <header>
-      <h1>Documents</h1>
-      <a href="{% url 'intake' %}">Upload PDF</a>
+      <h1>{% if queue %}Review queue{% else %}Document library{% endif %}</h1>
+      {% if perms.documents.change_document %}
+        <a class="tool" href="{% url 'intake' %}">Upload PDFs</a>
+      {% else %}
+        <span>Read only</span>
+      {% endif %}
     </header>
     <form method="get" action="{% url 'search' %}">
-      {% for field in filters %}
-        <div>
-          {{ field.label_tag }}
-          {{ field }}
-          {{ field.errors }}
+      <div class="criteria">
+        <div>{{ filters.po.label_tag }}{{ filters.po }}{{ filters.po.errors }}</div>
+        <div>{{ filters.mode.label_tag }}{{ filters.mode }}{{ filters.mode.errors }}</div>
+        <div>{{ filters.vendor.label_tag }}{{ filters.vendor }}{{ filters.vendor.errors }}</div>
+        <div>{{ filters.type.label_tag }}{{ filters.type }}{{ filters.type.errors }}</div>
+        <div>{{ filters.state.label_tag }}{{ filters.state }}{{ filters.state.errors }}</div>
+        <div class="actions">
+          <button class="primary" type="submit">Search</button>
+          <a href="{% url 'search' %}{% if queue %}?state=Needs+review{% endif %}">Clear</a>
         </div>
-      {% endfor %}
-      <div class="actions">
-        <button type="submit">Search</button>
-        <a href="{% url 'search' %}">Clear</a>
       </div>
+      <datalist id="types">
+        {% for kind in types %}<option value="{{ kind }}"></option>{% endfor %}
+      </datalist>
+      <details{% if expanded %} open{% endif %}>
+        <summary>More filters · Invoice, BOL, shipment, product, date, amount and issues</summary>
+        <div class="criteria">
+          {% for field in advanced %}
+            <div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
+          {% endfor %}
+        </div>
+      </details>
     </form>
     {% if not filters.errors %}
-      <header>
-        <h2>{{ page.paginator.count }} document{{ page.paginator.count|pluralize }}</h2>
-        <div class="actions">
-          <a href="{% url 'export' %}{% querystring page=None format=None %}">Export all results (JSON)</a>
-          <a href="{% url 'export' %}{% querystring page=None format='csv' %}">Spreadsheet (CSV, all results)</a>
+      {% if shortcuts %}
+        <div class="links">
+          POs with the most documents
+          {% for item in shortcuts %}<a href="?po={{ item.key|urlencode }}&amp;mode=exact">{{ item.key }} <b>{{ item.n }}</b></a>{% endfor %}
         </div>
+      {% endif %}
+      {% if reasons %}
+        <div class="links reasons">
+          Flagged issues
+          {% for issue, label, count in reasons %}<a href="{% querystring issue=issue page=None %}">{{ label }} <b>{{ count }}</b></a>{% endfor %}
+          {% if filters.issue.value %}<a href="{% querystring issue=None page=None %}">All issues</a>{% endif %}
+        </div>
+      {% endif %}
+      <header>
+        <h2>{% if exact %}PO {{ po }} · {% endif %}{{ page.paginator.count }} document{{ page.paginator.count|pluralize }}</h2>
+        {% if page %}
+          <div class="actions">
+            <a href="{% url 'export' %}{% querystring page=None format=None %}">Export all results (JSON)</a>
+            <a href="{% url 'export' %}{% querystring page=None format='csv' %}"
+               title="CSV uses an apostrophe to keep values as text.">Spreadsheet (CSV)</a>
+          </div>
+        {% endif %}
       </header>
-      <small>CSV uses an apostrophe to keep values as text. Use JSON for original values and structured rows.</small>
       {% if page %}
-        <div class="results">
+        {% if kinds %}
+          <small>In these results: {{ indexed }} indexed · {{ provisional }} provisional. Indexing confirms document data, not payment.</small>
+          <div class="links" aria-label="Document types in these results">
+            {% for kind, count in kinds.items %}
+              {% if count and kind != "Unclassified" %}
+                <a href="{% querystring type=kind page=None %}"
+                   aria-label="Filter to {{ kind }} ({{ count }})">{{ kind }} <b>{{ count }}</b></a>
+              {% else %}
+                <span>{{ kind }} {{ count }}</span>
+              {% endif %}
+            {% endfor %}
+            <a href="?po={{ po|urlencode }}&amp;mode=exact">Full PO file</a>
+          </div>
+        {% endif %}
+        {% if line_docs %}
+          <details class="ledger"
+                   id="lines"{% if filters.product.value %} open{% endif %}>
+            <summary>Order and invoice lines · {{ line_docs|length }} document{{ line_docs|length|pluralize }} on this page</summary>
+            <p>
+              Rows are shown as recorded, not matched or approved for payment.
+              {% if filters.product.value %}
+                Showing item IDs containing <b>{{ filters.product.value }}</b>. Exports include the full documents.
+                <a href="{% querystring product=None page=None %}">Clear item filter</a>
+              {% else %}
+                Select a product number to filter the rows.
+              {% endif %}
+            </p>
+            <div class="scroll" role="region" tabindex="0" aria-label="Line details">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Source row</th>
+                    <th>Product / vendor item</th>
+                    <th>Description</th>
+                    <th>Ordered</th>
+                    <th>Invoiced</th>
+                    <th>Unit price</th>
+                    <th>Discount</th>
+                    <th>Line amount</th>
+                  </tr>
+                </thead>
+                {% for doc in line_docs %}
+                  <tbody>
+                    <tr>
+                      <th colspan="8">{{ doc.doc_type }} {{ doc.headers.DOC_ID }} · {{ doc.vendor }} · {{ doc.state }} · {{ doc.source.filename }} · Total {{ doc.headers.TOTAL_AMOUNT|default_if_none:"—" }}</th>
+                    </tr>
+                    {% for row in doc.matching_rows %}
+                      <tr>
+                        <td><a href="{% url 'review' doc.pk %}?row={{ row.position }}">Line {{ row.position }} · p. {{ row.page }}</a></td>
+                        <td>{% if row.cells.INTERNAL_PRODUCT_NUMBER %}<a href="{% querystring product=row.cells.INTERNAL_PRODUCT_NUMBER page=None %}#lines">{{ row.cells.INTERNAL_PRODUCT_NUMBER }}</a>{% else %}—{% endif %} / {{ row.cells.VENDOR_ITEM_NUMBER|default:"—" }}</td>
+                        <td>{{ row.cells.DESCRIPTION|default:"—" }}</td>
+                        <td>{{ row.cells.ORDERED_QUANTITY|default:"—" }}</td>
+                        <td>{{ row.cells.INVOICED_QUANTITY|default:"—" }}</td>
+                        <td>{{ row.cells.UNIT_PRICE|default:"—" }} {{ row.cells.UOM|default:"" }}</td>
+                        <td>{% if row.cells.DISCOUNT_PERCENT %}{{ row.cells.DISCOUNT_PERCENT }}%{% else %}{{ row.cells.DISCOUNT_AMOUNT|default:"—" }}{% endif %}</td>
+                        <td>{{ row.cells.LINE_AMOUNT|default:"—" }} {{ row.cells.CURRENCY|default:"" }}</td>
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                {% endfor %}
+              </table>
+            </div>
+          </details>
+        {% endif %}
+        <div class="results scroll"
+             role="region"
+             tabindex="0"
+             aria-label="Matching documents">
           <table>
             <thead>
               <tr>
@@ -51,23 +151,31 @@
                       {{ doc.doc_type|default:"Unclassified" }}
                       {% firstof doc.headers.DOC_ID doc.headers.BOL_NUMBER doc.headers.SHIPMENT_NO %}
                     </a>
-                    <small>{{ doc.source.filename }} · Preview:
+                    <small>{{ doc.source.filename }} ·
                       {% for number in doc.pages %}
                         <a href="{{ workspace }}?page={{ number }}">p. {{ number }}</a>
                       {% endfor %}
                     </small>
-                    <small>
-                      <a href="{{ workspace }}?grouping=1">Page grouping</a>
+                    <div class="tools">
+                      <button type="button"
+                              class="preview"
+                              data-url="{% url 'original' doc.source_id %}"
+                              data-page="{{ doc.pages.0 }}"
+                              data-source="{{ doc.source.filename }}"
+                              data-review="{{ workspace }}">Preview</button>
+                      <a href="{{ workspace }}?grouping=1">Pages</a>
                       {% for row in doc.matching_rows %}
-                        · <a href="{{ workspace }}?row={{ row.position }}">Row {{ row.position }}</a>
+                        {% if forloop.first or filters.product.value %}
+                          · <a href="{{ workspace }}?row={{ row.position }}">Row {{ row.position }}</a>
+                        {% endif %}
                       {% endfor %}
-                    </small>
+                    </div>
                   </td>
                   <td>
                     {% for link in doc.links.all %}
-                      {% if link.matched %}<span class="match">Match</span>{% endif %}
-                      <a href="{% url 'search' %}?po={{ link.key|urlencode }}&amp;mode=exact">{{ link.key }}</a>
-                      {% if doc.state != "Indexed" or not link.reviewed %}<strong>Provisional</strong>{% endif %}<br>
+                      <a {% if link.matched %}class="match"{% endif %}
+                         href="{% url 'search' %}?po={{ link.key|urlencode }}&amp;mode=exact">{{ link.key }}</a>
+                      {% if doc.state != "Indexed" or not link.reviewed %}<small>Provisional</small>{% endif %}
               {% empty %}No reference{% endfor %}
               <small><a href="{{ workspace }}?field=PO_NUMBER">Check PO field</a></small>
                 </td>
@@ -75,14 +183,14 @@
                 <td>{{ doc.doc_date|date:"Y-m-d"|default:"—" }}</td>
                 <td>{% if doc.headers.TOTAL_AMOUNT != None %}{{ doc.headers.TOTAL_AMOUNT }}{% else %}{{ doc.total_amount|default_if_none:"—" }}{% endif %}</td>
                 <td>
-                  {{ doc.state }}
+                  <span class="status{% if doc.state == 'Indexed' %} indexed{% endif %}">{{ doc.state }}</span>
                   {% if doc.has_proposal %}<strong>Proposal pending</strong>{% endif %}
                   <small>Source: {{ doc.source.state }} · Sync: {{ doc.sync_state }}</small>
-                  {% for issue in doc.issues %}
+                  {% for issue, label in doc.review_issues %}
                     <div class="issue">
-                      <a href="{{ workspace }}?issue={{ issue|urlencode:'' }}">{{ issue }}</a>
+                      <a href="{{ workspace }}?issue={{ issue|urlencode:'' }}">{{ label }}</a>
                       <a href="{% querystring issue=issue page=None %}"
-                         aria-label="Filter by issue: {{ issue }}">Filter</a>
+                         aria-label="Filter by issue: {{ label }}">Filter</a>
                     </div>
                   {% endfor %}
                 </td>
@@ -99,7 +207,7 @@
           </nav>
         {% endif %}
       {% else %}
-        <p>No matching documents. Change the filters or <a href="{% url 'intake' %}">upload a PDF</a>.</p>
+        <p>No matching documents. {% if exact %}<a href="{% querystring mode='partial' page=None %}">Try a partial PO search for {{ po }}</a> or {% endif %}<a href="{% url 'search' %}">clear all filters</a>.</p>
       {% endif %}
     {% endif %}
   </section>

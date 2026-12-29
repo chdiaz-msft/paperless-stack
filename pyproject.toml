@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "Loopback document review lab (Django) for the paperless stack"
 requires-python = ">=3.11,<3.12"
 dependencies = [
+    "azure-identity>=1.20,<2",
+    "azure-storage-blob>=12.24,<13",
     "django>=5.2,<5.3",
+    "gunicorn>=23",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
@@ -12,6 +15,7 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "requests>=2.34.2",
     "typing-extensions>=4.12",
+    "whitenoise>=6.9,<7",
 ]
 
 [project.optional-dependencies]
@@ -160,7 +164,7 @@ python-dotenv = "dotenv"
 
 [tool.deptry.per_rule_ignores]
 # psycopg is the PostgreSQL driver Django loads by engine name, never imported directly.
-DEP002 = ["psycopg"]
+DEP002 = ["psycopg", "gunicorn", "whitenoise"]
 
 [tool.vulture]
 paths = ["app", "vulture_whitelist.py"]

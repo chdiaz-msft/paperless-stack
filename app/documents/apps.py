@@ -8,4 +8,4 @@ class DocumentsConfig(AppConfig):
 
     @override
     def ready(self) -> None:
-        from documents import checks  # noqa: F401, PLC0415 -- importing registers the system checks
+        from documents import checks, llm_models  # noqa: F401, PLC0415 -- register system checks and model work

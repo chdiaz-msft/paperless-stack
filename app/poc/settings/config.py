@@ -58,6 +58,12 @@ class ProductionConfig(BaseSettings):
     receiver_names: str = "Pacoa"
 
 
+class PilotConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="LAB_", extra="ignore")
+
+    standalone: bool = False
+
+
 class ProductionDatabaseConfig(DatabaseConfig):
     """Production database, read from `DJANGO_DB_*` variables."""
 

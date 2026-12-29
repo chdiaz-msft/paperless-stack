@@ -22,14 +22,32 @@
   gap: .45rem;
 }
 #review .rv-heading { justify-content: space-between; margin-bottom: .8rem; }
-#review .rv-tag { color: var(--accent); background: #d8f3eb; border-radius: 2rem; padding: .3rem .75rem; }
+#review .rv-tag { color: #774612; background: #fff9e6; border: 1px solid #e7c47b; border-radius: 2rem; padding: .3rem .75rem; }
+#review .rv-tag.indexed { color: var(--accent); background: #d8f3eb; border-color: #d8f3eb; }
 #review .rv-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 1rem;
   align-items: start;
 }
-#review form { display: grid; grid-template-columns: 100%; gap: .85rem; margin: 0; }
+#review form { display: grid; grid-template-columns: 100%; gap: .85rem; margin: 0; min-width: 0; }
+#review .rv-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  margin-top: .8rem;
+  padding-top: .45rem;
+  border-top: 1px solid var(--line);
+  font-weight: 600;
+  font-size: .9rem;
+}
+#review .rv-jumps a { padding-block: .25rem; }
+#review :is(#document-details, #line-items, #related-documents, #review-history) { scroll-margin-top: .5rem; }
+#review #related-documents ul { list-style: none; padding: 0; margin: .8rem 0; }
+#related-documents li { border-top: 1px solid var(--line); }
+#related-documents li a { display: block; padding: .8rem 0; }
+#related-documents > a { display: block; margin-top: .45rem; font-size: .9rem; }
+#review :is(.rv-jumps a, #related-documents li a, summary):hover { background: #e8f7f6; }
 #review section, #review details {
   border: 1px solid var(--line);
   border-radius: .8rem;
@@ -41,6 +59,27 @@
 #review summary { cursor: pointer; }
 #review details[open] > summary { margin-bottom: .75rem; }
 #review details details summary { font-size: .94rem; }
+#review #review-history details {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: .45rem 0 0;
+}
+#review .rv-event summary { padding-block: .35rem; }
+#review .rv-event summary span { display: block; margin-top: .25rem; font-weight: 400; }
+#review .rv-event > p { white-space: pre-wrap; }
+#review .rv-audit summary { color: var(--accent); }
+#review .rv-changes {
+  margin-block: .8rem;
+  table-layout: fixed;
+  font-size: .92rem;
+  font-variant-numeric: tabular-nums;
+}
+#review .rv-changes thead th { position: sticky; top: 0; }
+#review .rv-changes tbody th { background: #f4f7fa; }
+#review .rv-changes td { white-space: pre-wrap; }
+#review .rv-changes td:last-child { background: #e8f7f6; }
+#review .rv-changes button { display: block; padding: .2rem .4rem; margin-top: .25rem; }
 #review pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #eff4f8; padding: .6rem; }
 #review .rv-issues { background: #fff9e6; border-color: #e7c47b; color: #774612; }
 #review .rv-error { padding: .85rem; background: #fff2ef; border: 1px solid #cc5b47; color: #882317; }
@@ -76,6 +115,9 @@
   margin-top: .8rem;
 }
 #review-headers > div:has(textarea) { grid-column: 1 / -1; }
+#review-headers > div { align-self: end; }
+#review-headers > div:focus-within label { color: var(--accent); }
+#review :is(input, textarea, .rv-scroll) { font-variant-numeric: tabular-nums; caret-color: var(--accent); }
 #review .rv-scroll { overflow: auto; max-height: 60vh; padding: .35rem; }
 #review table { width: 100%; border-spacing: 0; text-align: left; }
 #review td, #review th { padding: .5rem; vertical-align: top; border-bottom: 1px solid var(--line); }
@@ -85,6 +127,36 @@
 #review #review-rows input { min-width: 9rem; margin: 0; }
 #review #review-rows select { min-width: 4rem; margin: 0 0 .25rem; }
 #review-rows tr:focus-within { background: #e8f7f6; }
+#review #row-nav[hidden] { display: none; }
+#review #row-nav { margin: 0; }
+#review #line-items.single .rv-scroll { max-height: none; padding: 0; overflow: visible; }
+#review .single :is(table, tbody) { display: block; }
+#review .single :is(thead, tbody th) { display: none; }
+#review .single tbody tr:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .65rem;
+  background: white;
+  margin-top: .8rem;
+}
+#review .single #review-rows td { padding: .25rem; min-width: 0; border: 0; }
+#review .single #review-rows td:focus-within { background: #e8f7f6; }
+#review .single #review-rows input { min-width: 0; }
+#review .single #review-rows td[data-field]::before {
+  content: attr(data-field);
+  display: block;
+  font-size: .85rem;
+  font-weight: 600;
+  margin-bottom: .25rem;
+}
+#review .single #review-rows td:first-of-type, #review .single .rv-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  align-items: center;
+}
+#review .single #review-rows select { width: auto; margin: 0; }
 #comparison table { table-layout: fixed; white-space: pre-line; font-size: .9rem; }
 #comparison th:first-child { width: 25%; }
 #review .rv-pages { display: flex; flex-wrap: wrap; gap: .6rem; }
@@ -104,6 +176,8 @@
   z-index: 2;
 }
 #review .rv-source .rv-tools { font-size: .86rem; gap: .28rem; }
+#review .rv-source > .rv-tools { column-gap: .8rem; }
+#review .rv-source .rv-tools:last-child { column-gap: .8rem; }
 #review .rv-source button { min-width: 2.15rem; padding: .4rem; }
 #review #pdf-page { width: 4rem; }
 #review #ocr-text { overflow: auto; max-height: 20dvh; padding: .45rem; }
@@ -135,16 +209,24 @@
   border-radius: 2px;
   mix-blend-mode: multiply;
 }
+#review .source-match {
+  position: absolute;
+  pointer-events: none;
+  background: rgb(255 211 59 / 40%);
+  outline: 1px solid #bc8412;
+}
 #review .rv-text[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
 #review .rv-text[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
 #review .rv-text[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
 @media (max-width: 54rem) {
   #review .rv-layout { grid-template-columns: minmax(0, 1fr); }
   #review .rv-source { height: 42dvh; top: 0; padding: .45rem; }
-  #review form * { scroll-margin-top: 43dvh; }
+  #review #review-form * { scroll-margin-top: 43dvh; }
+  #review .rv-changes thead th { top: 42dvh; }
   #review section, #review details { padding: .75rem; }
 }
 @media (max-height: 32rem) {
   #review .rv-source { position: static; height: 90dvh; }
-  #review form * { scroll-margin-top: 0; }
+  #review #review-form * { scroll-margin-top: 0; }
+  #review .rv-changes thead th { top: 0; }
 }

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import csv
 import json
+import re
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from decimal import Decimal
 from io import StringIO
@@ -12,13 +14,14 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured
 from django.core.paginator import Paginator
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db.models import Prefetch, Q, QuerySet
+from django.db.models import Case, Count, Prefetch, Q, QuerySet, When
 from django.http import HttpResponseBase, JsonResponse, StreamingHttpResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_GET
 
 from .access import visible
+from .extraction import REQUIRED
 from .models import Document, Line, POReference
 from .processing import NUMERIC, ROW_FIELDS
 from .types import AnyUser, AuthenticatedHttpRequest, JSONObject
@@ -32,6 +35,41 @@ if TYPE_CHECKING:
     from django_stubs_ext import WithAnnotations
 
     ResultDocument: TypeAlias = WithAnnotations[Document, _Proposal]
+
+
+_ISSUE_LABELS = {
+    "Missing PO_NUMBER": "Missing PO number",
+    "Missing DOC_DATE": "Missing document date",
+    "Missing VENDOR_NAME": "Missing vendor",
+    "ambiguous_boundary": "Check page grouping",
+    "handwriting_unverified": "Verify handwriting",
+    "self_organization_not_vendor": "Check supplier name",
+    "placeholder_po": "Replace placeholder PO",
+    "conflicting_po": "Conflicting PO numbers",
+    "unknown_type": "Unknown document type",
+    "blank": "Check blank page",
+    "image_only": "Check scanned page",
+    "ocr_continuation_review": "Verify OCR on continuation page",
+    "ocr_unverified": "Verify scanned text",
+}
+
+_REDUNDANT_ISSUES = {
+    "Missing PO_NUMBER": "missing_required_po",
+    "Missing DOC_DATE": "missing_required_date",
+    "Missing VENDOR_NAME": "missing_required_vendor",
+    "ambiguous_boundary": "Confirm or correct page grouping before extraction.",
+    "Select a document type.": "unknown_type",
+}
+
+
+def issue_label(issue: str) -> str:
+    return _ISSUE_LABELS.get(issue, issue.replace("_", " "))
+
+
+def visible_issues(issues: Iterable[str]) -> list[str]:
+    issues = list(issues)
+    hidden = {_REDUNDANT_ISSUES[key] for key in issues if key in _REDUNDANT_ISSUES}
+    return [issue for issue in dict.fromkeys(issues) if issue not in hidden]
 
 
 def product_rows(product: str | None) -> QuerySet[Line]:
@@ -61,7 +99,7 @@ class Filters(forms.Form):
         ],
     )
     vendor = forms.CharField(required=False)
-    type = forms.CharField(label="Document type", required=False)
+    type = forms.CharField(label="Document type", required=False, widget=forms.TextInput(attrs={"list": "types"}))
     doc_id = forms.CharField(label="Invoice / document ID", required=False)
     bol = forms.CharField(label="BOL number", required=False)
     shipment = forms.CharField(label="Shipment number", required=False)
@@ -82,6 +120,10 @@ class Filters(forms.Form):
     )
     issue = forms.CharField(label="Issue (exact)", required=False, strip=False)
     sync = forms.CharField(label="Sync status", required=False)
+
+    def clean_po(self) -> str:
+        po: str = self.cleaned_data["po"]
+        return re.sub(r"\s*[-\u2010-\u2014\u2212]\s*", "-", po)
 
     def clean(self) -> dict[str, Any] | None:
         values = super().clean()
@@ -168,21 +210,83 @@ def related(doc: Document, user: AnyUser) -> list[dict[str, str]]:
 
 @login_required
 @require_GET
-def search(request: AuthenticatedHttpRequest) -> HttpResponseBase:
+def search(request: AuthenticatedHttpRequest) -> HttpResponseBase:  # noqa: C901 -- PO file, queue and library views
     filters = Filters(request.GET)
     docs = filters.documents(request.user)
     product = filters.cleaned_data.get("product")
-    rows = product_rows(product).only("document_id", "position")
-    if not product:
-        rows = rows[:1]
+    po = filters.cleaned_data.get("po")
+    exact = bool(po) and filters.cleaned_data.get("mode") != "partial"
+    queue = filters.cleaned_data.get("state") == "Needs review"
+    rows = product_rows(product)
+    if exact:
+        rows = rows.only("document_id", "position", "page", "cells")
+    else:
+        rows = rows.only("document_id", "position")
+        if not product:
+            rows = rows[:1]
+    if queue:
+        docs = docs.annotate(flagged=~Q(issues=[])).order_by("-flagged", "-has_proposal", "-created_at", "pk")
+    elif exact:
+        order = Case(*(When(doc_type=kind, then=i) for i, kind in enumerate(REQUIRED)), default=len(REQUIRED))
+        docs = docs.order_by(order, "source__filename", "group_position", "pk")
     docs = docs.prefetch_related(Prefetch("lines", queryset=rows, to_attr="matching_rows"))
     page = Paginator(docs, 25).get_page(request.GET.get("page"))
-    po = filters.cleaned_data.get("po")
     for doc in page:
+        doc.review_issues = [(issue, issue_label(issue)) for issue in visible_issues(doc.issues)]  # type: ignore[attr-defined]  # template-only
         for link in doc.links.all():
             # Transient flag read by search.html only; never saved.
             link.matched = po and (po in link.key if filters.cleaned_data["mode"] == "partial" else po == link.key)  # type: ignore[attr-defined]  # template-only flag
-    return render(request, "search.html", {"filters": filters, "page": page})
+    kinds: dict[str, int] = {}
+    indexed = 0
+    reasons: Counter[str] = Counter()
+    if exact and page:
+        kinds = dict.fromkeys(REQUIRED, 0)
+        counts = (
+            docs.order_by()
+            .values("doc_type")
+            .annotate(
+                total=Count("pk", distinct=True),
+                indexed=Count("pk", distinct=True, filter=Q(state="Indexed")),
+            )
+        )
+        for entry in counts:
+            kinds[entry["doc_type"] or "Unclassified"] = entry["total"]
+            indexed += entry["indexed"]
+    if queue and page:
+        for _, issues in docs.prefetch_related(None).order_by().values_list("pk", "issues").iterator():
+            reasons.update(visible_issues(issues))
+    shortcuts: Iterable[dict[str, Any]] = []
+    if not any(filters.data.values()) and page:
+        shortcuts = (
+            POReference.objects.filter(document__in=docs.order_by())
+            .values("key")
+            .annotate(n=Count("document_id"))
+            .order_by("-n", "key")[:4]
+        )
+    advanced = [field for field in filters if field.name not in ("po", "mode", "vendor", "type", "state")]
+    return render(
+        request,
+        "search.html",
+        {
+            "filters": filters,
+            "page": page,
+            "queue": queue,
+            "kinds": kinds,
+            "shortcuts": shortcuts,
+            "types": REQUIRED,
+            "po": po,
+            "indexed": indexed,
+            "provisional": page.paginator.count - indexed,
+            "advanced": advanced,
+            "expanded": any(field.value() or field.errors for field in advanced),
+            "reasons": [
+                (key, issue_label(key), reasons[key])
+                for key in sorted(reasons, key=lambda key: (-reasons[key], key))[:5]
+            ],
+            "exact": exact,
+            "line_docs": [doc for doc in page if exact and doc.matching_rows],
+        },
+    )
 
 
 def _decimal(value: Decimal | None) -> str | None:

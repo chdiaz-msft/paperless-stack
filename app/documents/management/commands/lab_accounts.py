@@ -20,6 +20,7 @@ from typing_extensions import override
 
 from documents.extraction import analyze, propose
 from documents.models import Source
+from documents.storage import source_bytes
 
 
 def _save_initial(passwords: dict[str, str]) -> Path:
@@ -72,7 +73,7 @@ def _seeded_sources(users: dict[str, User]) -> list[UUID]:
         if (
             source.owner_id not in operators
             or source.sha256 not in allowed
-            or hashlib.sha256(source.data).hexdigest() != source.sha256
+            or hashlib.sha256(source_bytes(source)).hexdigest() != source.sha256
         ):
             raise CommandError("Unexpected source ownership or bytes. Use a synthetic-only lab.")
         if (

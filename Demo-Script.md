@@ -1,6 +1,41 @@
 # Prototype demo: from paper to a searchable PO file
 
-## Synthetic workspace walkthrough
+## Live controller walkthrough
+
+Run `.\app\start-lab.ps1 -Demo` from the repo root after [local installation](Documentation.md#isolated-synthetic-lab).
+Open [Batches](http://127.0.0.1:58082/intake/) as `lab-operator` and keep sign-in off screen.
+First launch prints the private initial-password file path.
+The demo uses a separate local database, no Paperless sync or cloud inference, and only generated or verified synthetic PDFs.
+Restarting preserves your work.
+
+**Opening question:** “If the invoice is $44.40 below the order, how quickly can we find the paperwork that explains it?”
+
+1. Click **Queue sample batch**.
+   The worker separates seven pages across three PDFs into six documents, including a two-page order and four shipping records.
+   Each run has fresh identifiers.
+2. Open the PO ending in `-A`.
+   Five documents are linked; the overstock sheet has no PO yet.
+   Use **Preview** to check the invoice without leaving the results.
+3. Expand **Order and invoice lines** and select product `00634`.
+   The order shows 48 roller covers and the invoice bills 36 at $3.70 each.
+   The invoice notes 12 on backorder, explaining the $44.40 difference between $693.60 and $649.20.
+   Open the order's **Line 3** to verify it on page 2.
+   This is a human comparison, not automated matching or a payment decision.
+4. Return to **Batches** and open the newest **Overstock Sheet**.
+   Read the dock note on page 4, enter its full `-A` reference and explain the source in **Review note**.
+   **Approve review** indexes only this record.
+   Open **History** to show the blank original, correction, actor and time.
+5. Click the saved PO number to retrieve all six records.
+   Follow the `-B` link on the bill of lading to show the same document under both orders.
+   Return to `-A` and export CSV or JSON.
+6. Open the **Pick List** and ask which marks, if any, certify receipt.
+   Do not treat ordered or invoiced quantities as quantities received.
+
+**Fallback:** Search `000123-A` for the original nine synthetic records if the worker is unavailable.
+Use **Refresh batches** after a connection interruption.
+Stop only the demo with `.\app\start-lab.ps1 -Demo -Stop`.
+
+## Prepared synthetic workspace walkthrough
 
 Use the [running isolated lab](http://127.0.0.1:58080/) or follow the [launch instructions](Documentation.md#isolated-synthetic-lab).
 This is a **prepared synthetic library**, not a fresh live upload, client acceptance or payment approval. Keep sign-in off screen and leave the records unchanged.

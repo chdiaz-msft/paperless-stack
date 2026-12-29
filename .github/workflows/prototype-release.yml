@@ -1,0 +1,110 @@
+name: Prototype release
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "Existing sha256 digest for rollback; leave empty to build main"
+        type: string
+        required: false
+      serve:
+        description: "Enable uploads only after custodian checks and recovery rehearsal"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency: prototype-infrastructure
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: prototype-release
+    timeout-minutes: 30
+    env:
+      GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      PREFIX: ${{ vars.LAB_PREFIX }}
+      DIGEST: ${{ inputs.digest }}
+      SERVE: ${{ inputs.serve }}
+      APPROVED: ${{ vars.ARCHIVES_VERIFIED }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check release gates
+        run: |
+          [[ "$PREFIX" =~ ^[a-z0-9]{3,20}$ ]]
+          [[ -z "$DIGEST" || "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$SERVE" == false || "$APPROVED" == true ]]
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Require two matching locked archive policies before intake
+        if: inputs.serve
+        env:
+          PRIMARY_ID: ${{ vars.PRIMARY_CONTAINER_ID }}
+          SECONDARY_ID: ${{ vars.SECONDARY_CONTAINER_ID }}
+          PARAMETERS: ${{ vars.ARM_PARAMETERS }}
+        run: |
+          set -euo pipefail
+          pattern='^/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/[^/]+/providers/Microsoft.Storage/storageAccounts/([a-z0-9]{3,24})/blobServices/default/containers/originals$'
+          verify() {
+            local id="$1" key="$2" expected="$3"
+            [[ "$id" =~ $pattern ]]
+            local account="${BASH_REMATCH[2]}"
+            [[ "$(jq -er --arg key "$key" '.[$key].value' <<< "$PARAMETERS")" == "https://$account.blob.core.windows.net/originals" ]]
+            [[ "$(az resource show --ids "${id%/blobServices/*}" --query location -o tsv)" == "$expected" ]]
+            az rest --method get --url "https://management.azure.com$id/immutabilityPolicies/default?api-version=2024-01-01" |
+              jq -e '.properties | .state == "Locked" and .immutabilityPeriodSinceCreationInDays >= 2557
+                and (.allowProtectedAppendWrites != true) and (.allowProtectedAppendWritesAll != true)' >/dev/null
+          }
+          [[ "${PRIMARY_ID,,}" != "${SECONDARY_ID,,}" ]]
+          [[ "$(cut -d/ -f3 <<< "${PRIMARY_ID,,}")" != "$(cut -d/ -f3 <<< "${SECONDARY_ID,,}")" ]]
+          verify "$PRIMARY_ID" primaryUrl eastus2
+          verify "$SECONDARY_ID" secondaryUrl centralus
+      - name: Build once or resolve retained release
+        run: |
+          set -euo pipefail
+          registry="${PREFIX}acr"
+          if [[ -z "$DIGEST" ]]; then
+            az acr login -n "$registry"
+            tag="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            image="$registry.azurecr.io/document-lab:$tag"
+            docker build -t "$image" app
+            docker push "$image"
+            DIGEST=$(az acr repository show -n "$registry" --image "document-lab:$tag" --query digest -o tsv)
+          fi
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          az acr repository show -n "$registry" --image "document-lab@$DIGEST" -o none
+          echo "DIGEST=$DIGEST" >> "$GITHUB_ENV"
+          echo "Release: $DIGEST" >> "$GITHUB_STEP_SUMMARY"
+      - name: Deploy web and worker with intake closed until healthy
+        env:
+          PARAMETERS: ${{ vars.ARM_PARAMETERS }}
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/app.json"
+          jq -e 'del(.imageDigest,.intakeEnabled,.prefix)' <<< "$PARAMETERS" > "$file"
+          args=(--resource-group "$GROUP" --template-file infra/prototype/app.bicep
+            --parameters "@$file" prefix="$PREFIX" imageDigest="$DIGEST")
+          az deployment group what-if "${args[@]}" --result-format ResourceIdOnly
+          az deployment group create "${args[@]}" --mode Incremental -o none
+          url="https://$PREFIX-web.azurewebsites.net/health/"
+          wait_ready() {
+            for attempt in {1..30}; do
+              if [[ "$(curl -fsS --max-time 15 "$url")" == "ready $DIGEST $1" ]]; then return 0; fi
+              echo "Waiting for requested release ($attempt/30)"
+              sleep 10
+            done
+            return 1
+          }
+          wait_ready false
+          if [[ "$SERVE" == true ]]; then
+            az deployment group create "${args[@]}" intakeEnabled=true --mode Incremental -o none
+            if ! wait_ready true; then
+              az deployment group create "${args[@]}" --mode Incremental -o none
+              exit 1
+            fi
+          fi

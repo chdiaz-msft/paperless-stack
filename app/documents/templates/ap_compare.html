@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Compare invoice to PO · Document lab{% endblock %}
+{% block content %}
+  <link rel="stylesheet" href="{% static 'search.css' %}">
+  <section class="library">
+    <header>
+      <h1>Compare invoice to PO</h1>
+      <a class="tool" href="{% url 'review' invoice.pk %}">Back to invoice</a>
+    </header>
+    <section class="panel">
+      <h2>{{ invoice.vendor }} · Invoice {{ invoice.headers.DOC_ID|default:"(no number)" }}</h2>
+      <p>
+        {% if key %}PO <a href="{% url 'search' %}?po={{ key|urlencode }}&amp;mode=exact">{{ key }}</a>.{% endif %}
+        {% if po %}<a href="{% url 'review' po.pk %}">Open purchase order</a>.{% endif %}
+      </p>
+      {% if notice %}
+        <p class="flag">{{ notice }}</p>
+      {% else %}
+        <p>
+          PO total <b>{{ po_amount }} {{ currency }}</b> less invoice total <b>{{ invoice_amount }} {{ currency }}</b>:
+          <b>{{ header_difference|default:"not comparable" }}</b>.
+        </p>
+        {% if explanation %}<p>{{ explanation }}</p>{% endif %}
+        {% if po.evidence.TOTAL_AMOUNT or invoice.evidence.TOTAL_AMOUNT %}
+          <small>
+            {% if po.evidence.TOTAL_AMOUNT %}<a href="{% url 'review' po.pk %}?page={{ po.evidence.TOTAL_AMOUNT }}">PO total, p. {{ po.evidence.TOTAL_AMOUNT }}</a>{% endif %}
+            {% if invoice.evidence.TOTAL_AMOUNT %}<a href="{% url 'review' invoice.pk %}?page={{ invoice.evidence.TOTAL_AMOUNT }}">Invoice total, p. {{ invoice.evidence.TOTAL_AMOUNT }}</a>{% endif %}
+          </small>
+        {% endif %}
+      {% endif %}
+    </section>
+    {% if rows %}
+      <header>
+        <h2>Line comparison</h2>
+      </header>
+      <p>Compare each line even when the totals agree. Line differences use printed line amounts, excluding header charges.</p>
+      <div class="ledger scroll"
+           tabindex="0"
+           role="region"
+           aria-label="Scrollable line comparison">
+        <table aria-label="Invoice lines compared with purchase order">
+          <thead>
+            <tr>
+              <th scope="col">Item / finding</th>
+              <th scope="col">PO · ordered</th>
+              <th scope="col">Invoice · billed</th>
+              <th scope="col">
+                Unit price
+                <br>
+                <small>Invoice less PO</small>
+              </th>
+              <th scope="col">
+                Line amount
+                <br>
+                <small>PO less invoice</small>
+              </th>
+              <th scope="col">
+                Billing to date
+                <br>
+                <small>Visible indexed invoices only</small>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr>
+                <th scope="row">
+                  {% firstof row.po.label row.bill.label %}
+                  <small>{{ row.status }}</small>
+                </th>
+                <td>
+                  {% if row.po %}
+                    {{ row.po.values }}
+                    <small>PO line {{ row.po.line.position }}
+                      {% for page in row.po.pages %}<a href="{% url 'review' po.pk %}?page={{ page }}">p. {{ page }}</a>{% endfor %}
+                    </small>
+                  {% else %}
+                    —
+                  {% endif %}
+                </td>
+                <td>
+                  {% if row.bill %}
+                    {{ row.bill.values }}
+                    <small>Invoice line {{ row.bill.line.position }}
+                      {% for page in row.bill.pages %}<a href="{% url 'review' invoice.pk %}?page={{ page }}">p. {{ page }}</a>{% endfor %}
+                    </small>
+                  {% else %}
+                    —
+                  {% endif %}
+                </td>
+                <td>{{ row.price_difference }}{% if row.price_delta != None %} {{ row.po.currency }}{% endif %}</td>
+                <td>{{ row.amount_difference }}{% if row.delta != None %} {% firstof row.po.currency row.bill.currency %}{% endif %}</td>
+                <td>
+                  {{ row.cumulative }}
+                  {% for entry in row.prior.records %}
+                    <small>Earlier invoice {{ entry.doc.headers.DOC_ID|default:"(no number)" }}: {{ entry.values }}
+                      {% for page in entry.pages %}<a href="{% url 'review' entry.doc.pk %}?page={{ page }}">p. {{ page }}</a>{% endfor %}
+                    </small>
+                  {% endfor %}
+                  {% for doc in row.prior.check_docs %}
+                    <small>Check earlier item identifiers on <a href="{% url 'review' doc.pk %}">{{ doc.headers.DOC_ID|default:"this invoice" }}</a>.</small>
+                  {% endfor %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if repeats %}
+        <p class="flag">
+          Billing quantities were not combined: a supplier invoice number appears more than once.
+          Check for a rescan or correction:
+          {% for doc in repeats %}
+            <a href="{% url 'review' doc.pk %}">{{ doc.headers.DOC_ID }}</a>{% if not forloop.last %},{% endif %}
+          {% endfor %}
+        </p>
+      {% endif %}
+      {% if unresolved %}
+        <p class="flag">
+          Billing history needs review. Check the dates, invoice numbers, references and lines of
+          {% for doc in unresolved %}
+            <a href="{% url 'review' doc.pk %}">{{ doc.headers.DOC_ID|default:"this invoice" }}</a>{% if not forloop.last %},{% endif %}
+          {% endfor %}
+          before combining quantities.
+        </p>
+      {% endif %}
+      <p>Billing to date includes this invoice and identifiable earlier invoices in your library. It does not establish what was received or paid.</p>
+    {% endif %}
+    {% if can_follow_up %}
+      <a class="tool" href="{% url 'ap_exception_create' pk=invoice.pk %}">Record a follow-up</a>
+    {% endif %}
+  </section>
+{% endblock %}

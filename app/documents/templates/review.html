@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
+{% block title %}{{ payload.doc_type|default:"Review" }} · {{ payload.filename }} · Document lab{% endblock %}
 {% block content %}
   <link rel="stylesheet" href="{% static 'review.css' %}">
   <div id="review">
@@ -7,37 +8,81 @@
       <div>
         <a href="{% url 'search' %}">← Documents</a>
         <h1>{{ payload.filename }}</h1>
-        <span>Document {{ payload.id }} · Revision {{ payload.revision }} · Source pages {{ payload.pages|join:", " }}</span>
+        <span>{{ payload.doc_type|default:"Unclassified" }} · Revision {{ payload.revision }} · Source pages {{ payload.pages|join:", " }}</span>
       </div>
       <div class="rv-tools">
-        <strong class="rv-tag">{{ payload.state }}</strong>
-        <span>Repository sync: {{ payload.sync_state }}</span>
+        <strong class="rv-tag{% if payload.state == 'Indexed' %} indexed{% endif %}">{{ payload.state }}</strong>
+        {% if not payload.standalone %}<span>Repository sync: {{ payload.sync_state }}</span>{% endif %}
         {% if not payload.can_edit %}<strong>Read only</strong>{% endif %}
       </div>
+      {% if payload.standalone and payload.model_state %}
+        <div class="rv-tools">
+          {% if payload.model_state == "Failed" %}
+            <span role="status">Model extraction failed. Saved values are unchanged.</span>
+            {% if payload.can_edit %}
+              <form method="post" action="{% url 'retry_model' pk=payload.id %}">
+                {% csrf_token %}
+                <input type="hidden" name="revision" value="{{ payload.revision }}">
+                <button type="submit">Retry extraction</button>
+              </form>
+              <span>Or enter the details manually below.</span>
+            {% endif %}
+          {% elif payload.model_state == "Manual" %}
+            <span>Manual review · No pending model proposal</span>
+          {% elif payload.model_state == "Proposal" %}
+            <a href="#proposal">Compare model proposal</a>
+          {% else %}
+            <span role="status">
+              {% if payload.model_state == "Retrying" %}
+                Model unavailable. Retrying automatically.
+              {% else %}
+                Model extraction pending.
+              {% endif %}
+            </span>
+            <a href="{{ payload.url }}">Refresh status</a>
+            {% if payload.can_edit %}<span>Saving manually cancels the pending proposal.</span>{% endif %}
+          {% endif %}
+        </div>
+      {% endif %}
     </div>
+    {% if payload.doc_type == "Invoice" %}
+      <div class="rv-tools" role="group" aria-label="Accounts payable actions">
+        {% if payload.state == "Indexed" %}
+          <a href="{% url 'ap_compare' pk=payload.id %}">Compare with purchase order</a>
+        {% endif %}
+        <a href="{% url 'ap_repeat' pk=payload.id %}">Check for repeat bills</a>
+        {% if payload.can_edit %}<a href="{% url 'ap_exception_create' pk=payload.id %}">Open AP exception</a>{% endif %}
+      </div>
+    {% endif %}
     <noscript>Enable JavaScript to view and review this document.</noscript>
     <div class="rv-layout">
       <section class="rv-source" aria-label="Source PDF">
         <div class="rv-tools">
-          <button type="button" id="prev-page" aria-label="Previous page">←</button>
-          <label>
-            Page
-            <input id="pdf-page"
-                   type="number"
-                   min="1"
-                   max="{{ payload.page_count }}"
-                   value="{{ payload.pages.0 }}">
-          </label>
-          <span>of {{ payload.page_count }}</span>
-          <button type="button" id="next-page" aria-label="Next page">→</button>
-          <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
-          <button type="button" id="zoom-fit" title="Fit width">Fit</button>
-          <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
-          <button type="button" id="rotate" aria-label="Rotate clockwise">↻</button>
-          <a href="{{ payload.pdf_url }}" target="_blank" rel="noopener">Open PDF ↗</a>
-          {% if "ambiguous_boundary" not in payload.issues %}
-            <a href="?pdf=group" target="_blank" rel="noopener">Group PDF ↗</a>
-          {% endif %}
+          <div class="rv-tools">
+            <button type="button" id="prev-page" aria-label="Previous page">←</button>
+            <label>
+              Page
+              <input id="pdf-page"
+                     type="number"
+                     min="1"
+                     max="{{ payload.page_count }}"
+                     value="{{ payload.pages.0 }}">
+            </label>
+            <span>of {{ payload.page_count }}</span>
+            <button type="button" id="next-page" aria-label="Next page">→</button>
+          </div>
+          <div class="rv-tools">
+            <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+            <button type="button" id="zoom-fit" title="Fit width">Fit</button>
+            <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" id="rotate" aria-label="Rotate clockwise">↻</button>
+          </div>
+          <div class="rv-tools">
+            <a href="{{ payload.pdf_url }}" target="_blank" rel="noopener">Open PDF ↗</a>
+            {% if "ambiguous_boundary" not in payload.issues %}
+              <a href="?pdf=group" target="_blank" rel="noopener">Group PDF ↗</a>
+            {% endif %}
+          </div>
         </div>
         <div id="pdf-scroll" tabindex="0" role="region" aria-label="Page preview">
           <div id="pdf-sheet"></div>
@@ -69,18 +114,28 @@
           {% else %}
             <p>Check against the original before approving for local indexing.</p>
           {% endif %}
-          {% if payload.sync_state == "Failed" %}
-            <p class="rv-error">Repository sync failed: {{ payload.sync_error }}. Your local review is saved.</p>
-            {% if payload.can_edit and payload.can_retry %}
-              <button type="submit" name="action" value="retry_sync">Retry repository sync</button>
-            {% else %}
-              <p>Ask an operator to reconcile the repository before resubmitting.</p>
+          {% if not payload.standalone %}
+            {% if payload.sync_state == "Failed" %}
+              <p class="rv-error">Repository sync failed: {{ payload.sync_error }}. Your local review is saved.</p>
+              {% if payload.can_edit and payload.can_retry %}
+                <button type="submit" name="action" value="retry_sync">Retry repository sync</button>
+              {% else %}
+                <p>Ask an operator to reconcile the repository before resubmitting.</p>
+              {% endif %}
+            {% elif payload.sync_state == "Pending" or payload.sync_state == "Running" %}
+              <p>Saved locally. Repository sync is {{ payload.sync_state|lower }}. Refresh to check progress.</p>
+            {% elif payload.sync_state == "Local only" or payload.sync_state == "Not published" %}
+              <small>This revision has not been sent to the repository.</small>
             {% endif %}
-          {% elif payload.sync_state == "Pending" or payload.sync_state == "Running" %}
-            <p>Saved locally. Repository sync is {{ payload.sync_state|lower }}. Refresh to check progress.</p>
-          {% elif payload.sync_state == "Local only" or payload.sync_state == "Not published" %}
-            <small>This revision has not been sent to the repository.</small>
           {% endif %}
+          <nav class="rv-jumps" aria-label="Review sections">
+            <a href="#document-details">Details</a>
+            {% if payload.doc_type == "Purchase Order" or payload.doc_type == "Invoice" or payload.rows %}
+              <a href="#line-items">Line items</a>
+            {% endif %}
+            <a href="#related-documents">Related ({{ payload.related|length }})</a>
+            <a href="#review-history">History ({{ payload.history|length }})</a>
+          </nav>
         </section>
         {% if payload.issues or payload.eligibility.blockers %}
           <section class="rv-issues">
@@ -91,7 +146,13 @@
         {% endif %}
         {% if payload.candidate %}
           <details open id="proposal">
-            <summary>Compare rerun</summary>
+            <summary>
+              {% if payload.standalone %}
+                Compare model proposal
+              {% else %}
+                Compare rerun
+              {% endif %}
+            </summary>
             <p>Accepting replaces saved values. Match each proposed row or mark it new. Unmatched saved rows remain in history only.</p>
             <div id="comparison"></div>
             {% if payload.can_edit %}
@@ -102,10 +163,14 @@
             {% endif %}
           </details>
         {% endif %}
-        <section>
+        <section id="document-details" tabindex="-1">
           <div class="rv-heading">
             <h2>Document details</h2>
-            {% if payload.can_edit and not payload.candidate and "ambiguous_boundary" not in payload.issues %}<button type="submit" name="action" value="rerun">Rerun extraction</button>{% endif %}
+            {% if payload.can_edit and not payload.candidate and "ambiguous_boundary" not in payload.issues %}
+              {% if not payload.standalone or payload.model_state == "Manual" %}
+                <button type="submit" name="action" value="rerun">Rerun extraction</button>
+              {% endif %}
+            {% endif %}
           </div>
           <label for="doc-type">Document type</label>
           <select id="doc-type"
@@ -130,11 +195,23 @@
             {% if payload.can_edit %}<button id="add-row" type="button">+ Add row</button>{% endif %}
           </div>
           {% if payload.table %}
-            <p>
-              Currency: {{ payload.table.currency|default:"not established" }}.
-            {% for key, item in payload.table.adjustments.items %}{{ key }}: {{ item.value }} (p. {{ item.page }}). {% endfor %}</p>
+            <div class="rv-tools">
+              <label for="line-currency">Currency</label>
+              <select id="line-currency"
+                      {% if not payload.can_edit or payload.candidate or "ambiguous_boundary" in payload.issues %}disabled{% endif %}>
+              </select>
+              {% for key, item in payload.table.adjustments.items %}<span>{{ key }}: {{ item.value }} (p. {{ item.page }}).</span>{% endfor %}
+            </div>
           {% endif %}
           {% if payload.can_edit %}<small>Split inserts a blank row below. Enter quantities and amounts explicitly, using a decimal point. Set a primary page and include any continuation pages.</small>{% endif %}
+          <div class="rv-tools">
+            <button id="row-view" type="button">One row at a time</button>
+            <div class="rv-tools" id="row-nav" hidden>
+              <button id="previous-row" type="button">Previous row</button>
+              <span role="status" id="row-position"></span>
+              <button id="next-row" type="button">Next row</button>
+            </div>
+          </div>
           <div class="rv-scroll" tabindex="0" role="region" aria-label="Line items">
             <table id="review-rows">
               <thead>
@@ -190,21 +267,41 @@
             {% endfor %}
           </details>
         {% endif %}
-        <section>
-          <h2>Related documents</h2>
-          {% for item in payload.related %}<p><a href="{{ item.url }}">{{ item.title }}</a></p>
-{% empty %}<small>No related documents.</small>{% endfor %}
-  </section>
-  <details id="review-history">
-    <summary>Review history · {{ payload.history|length }}</summary>
-    {% for event in payload.history %}
-      <details>
-        <summary>{{ event.action }} · {{ event.actor }} · {{ event.time }}{% if event.after.revision %} · Revision {{ event.after.revision }}{% endif %}</summary>
-        {% if event.note %}<p>{{ event.note }}</p>{% endif %}
-        <details class="rv-audit">
-          <summary>Full before and after records</summary>
-        </details>
-      </details>
+        <section id="related-documents" tabindex="-1">
+          <h2>Related documents · {{ payload.related|length }}</h2>
+          {% if payload.related %}
+            <small>Shared PO numbers from the saved revision. Provisional matches still need review.</small>
+            <ul>
+              {% for item in payload.related %}
+                <li>
+                  <a href="{{ item.url }}">{{ item.title }}</a>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <small>No related documents.</small>
+          {% endif %}
+          <a href="#document-details">Back to document details</a>
+        </section>
+        <details id="review-history">
+          <summary>Review history · {{ payload.history|length }}</summary>
+          <small>Document {{ payload.id }} · Newest first</small>
+          {% for event in payload.history %}
+            <details class="rv-event">
+              <summary>
+                <strong>{{ event.action }}</strong>
+                {% if event.after.revision %}· Revision {{ event.after.revision }}{% endif %}
+                <span>{{ event.actor }} · <time datetime="{{ event.time }}"
+                                                title="{{ event.time }}">{{ event.time }}</time></span>
+              </summary>
+              {% if event.note %}
+                <strong>Review note</strong>
+                <p>{{ event.note }}</p>
+              {% endif %}
+              <details class="rv-audit">
+                <summary>Full before and after records</summary>
+              </details>
+            </details>
 {% empty %}<p>No changes yet.</p>{% endfor %}
   </details>
   </form>

@@ -94,6 +94,47 @@ class IntakeRecovery(TransactionTestCase):
         files = [SimpleUploadedFile(f"{n}.pdf", data) for n, data in enumerate(packets)]
         self.assertRedirects(self.client.post(reverse("intake"), {"pdf": files}), reverse("intake"))
 
+    @override_settings(LAB_DEMO=True)
+    def test_demo_rejects_unknown_bytes_without_storing_them_or_their_filename(self) -> None:
+        self.upload(packet("Not in the manifest"), self.data)
+        assert bytes(Source.objects.get().data) == self.data
+        response = self.client.get(reverse("intake"))
+        self.assertContains(response, "Rejected: choose a synthetic PDF")
+        self.assertNotContains(response, "0.pdf")
+
+    @override_settings(LAB_DEMO=True)
+    def test_fresh_samples_use_normal_extraction_and_keep_independent_po_files(self) -> None:
+        orders = set()
+        for _ in range(2):
+            self.assertRedirects(self.client.post(reverse("intake"), {"sample": "1"}), reverse("intake"))
+            call_command("worker", once=True)
+            upload = Upload.objects.latest("created_at")
+            batch = upload.batch
+            shipping = batch.uploads.get(filename__startswith="shipping-").source
+            order_source = batch.uploads.get(filename__startswith="order-").source
+            invoice_source = batch.uploads.get(filename__startswith="invoice-").source
+            assert shipping is not None
+            assert order_source is not None
+            assert invoice_source is not None
+            order = order_source.documents.get()
+            invoice = invoice_source.documents.get()
+            po = order.links.get().key
+            orders.add(po)
+            order_line = order.lines.last()
+            invoice_line = invoice.lines.last()
+            assert order_line is not None
+            assert invoice_line is not None
+            assert order.pages == [1, 2]
+            assert order.issues == []
+            assert invoice.issues == []
+            assert order_line.cells["ORDERED_QUANTITY"] == "48"
+            assert invoice_line.cells["INVOICED_QUANTITY"] == "36"
+            assert shipping.documents.get(doc_type="Bill of Lading").links.count() == 2
+            assert "handwriting_unverified" in shipping.documents.get(doc_type="Pick List").issues
+            assert not shipping.documents.get(doc_type="Overstock Sheet").links.exists()
+            assert self.client.get(reverse("search"), {"po": po}).context["page"].paginator.count == 5
+        assert len(orders) == 2
+
     def test_preservation_failure_does_not_queue_or_lose_siblings(self) -> None:
         original = Source.objects.get_or_create
 

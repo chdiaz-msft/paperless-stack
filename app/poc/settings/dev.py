@@ -10,7 +10,7 @@ _lab = LabConfig(_env_file=LOCAL / "lab.env")
 
 SECRET_KEY = _lab.secret.get_secret_value()
 DATABASES = {
-    "default": DatabaseConfig(password=_lab.password, port=55438).django(),
+    "default": DatabaseConfig(password=_lab.password, port=15438).django(),
 }
 LAB_RECEIVER_NAMES = receiver_names(_lab.receiver_names)
 if _lab.enable_repository:

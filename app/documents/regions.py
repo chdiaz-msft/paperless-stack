@@ -1,7 +1,7 @@
 """Locate reviewed values on source pages, for review highlights.
 
-Extraction keeps only evidence page numbers. Positions are found at review time
-from the stored PDF, never written back, and only returned when unambiguous.
+Positions are only returned when unambiguous. Linux intake stores scan word
+positions alongside the text, so review never needs to rerun Tesseract.
 
 Text-layer pages: the value on its labelled line, in its table column, or the
 page's single exact match.
@@ -31,12 +31,11 @@ from . import extraction, orientation
 from .extraction import Page
 from .types import JSONObject
 
+Word: TypeAlias = orientation.Word
 Rect: TypeAlias = list[float]
 Box: TypeAlias = Sequence[float]
 # A text line and one bounding box per character.
 Line: TypeAlias = tuple[str, list[Box]]
-# An OCR word: (text, OCR line number, upright pixel box, unrotated page rect).
-Word: TypeAlias = tuple[str, int, tuple[float, float, float, float], Rect]
 Loaded: TypeAlias = tuple[Literal["text"], pymupdf.Page, list[Line]] | tuple[Literal["ocr"], pymupdf.Page, list[Word]]
 
 
@@ -217,15 +216,7 @@ def _recognize(page: pymupdf.Page, angle: int) -> list[Word]:
     if not found:
         return []
     result, pixels, matrix = found
-    back = ~matrix * page.derotation_matrix
-    words: list[Word] = []
-    for number, line in enumerate(result.lines):
-        for word in line.words:
-            b = word.bounding_rect
-            upright = (pixels.x + b.x, pixels.y + b.y, pixels.x + b.x + b.width, pixels.y + b.y + b.height)
-            rect = pymupdf.Rect(upright) * back
-            words.append((word.text, number, upright, _round(rect.normalize())))
-    return words
+    return orientation.located_words(page, result, (pixels.x, pixels.y), matrix)
 
 
 def _read(page: pymupdf.Page, hint: str, angle: int | None = None) -> tuple[int, list[Word]]:
@@ -393,7 +384,10 @@ def locate(  # noqa: C901 -- pre-existing; see GUARDRAILS_TODO.md
                 elif "image_only" in info.get("issues", []):
                     upright = info.get("orientation")
                     recorded = upright["angle"] if upright else None
-                    angle, words = _ocr(page, (source_key, number), info.get("text", ""), recorded)
+                    if "ocr_words" in info:
+                        angle, words = recorded or 0, info["ocr_words"]
+                    else:
+                        angle, words = _ocr(page, (source_key, number), info.get("text", ""), recorded)
                     if angle:
                         regions["orientation"][str(number)] = angle
                     loaded[number] = ("ocr", page, words) if words else None

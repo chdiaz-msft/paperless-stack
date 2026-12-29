@@ -12,6 +12,7 @@ from django.db.models import F, Q
 from .models import Document, Event, Projection
 from .paperless import Client, PaperlessError
 from .repositories import lock_paperless_document
+from .storage import source_bytes
 from .types import JSONObject
 
 MAX_ATTEMPTS = 60
@@ -59,7 +60,7 @@ def _configuration() -> tuple[Client, JSONObject]:
 
 
 def _derived(doc: Document) -> bytes:
-    with fitz.open(stream=bytes(doc.source.data), filetype="pdf") as source, fitz.open() as pdf:
+    with fitz.open(stream=source_bytes(doc.source), filetype="pdf") as source, fitz.open() as pdf:
         if not isinstance(doc.pages, list) or not doc.pages:
             raise BlockedError("invalid_pages")
         for page in doc.pages:
@@ -175,7 +176,7 @@ def _project(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TO
         doc.paperless_id = created_id
     else:
         projected = doc.projection_set.exclude(task_id="").exists()
-        expected = _derived(doc) if projected else bytes(doc.source.data)
+        expected = _derived(doc) if projected else source_bytes(doc.source)
         if client.original(doc.paperless_id) != expected:
             raise BlockedError("original_mismatch")
     _patch(doc, client, mapping, payload)

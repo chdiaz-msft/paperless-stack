@@ -9,17 +9,19 @@
     processes logging to .local\logs. Opens the browser once the site answers.
     Press Ctrl+C to stop everything this script started.
 
-    This never seeds data or resets accounts; first-time setup is still the
-    "New local-only installation" steps in Documentation.md.
+    -Demo seeds a separate walkthrough on first use. Normal startup never
+    seeds data or resets accounts. See Documentation.md for installation.
 
 .EXAMPLE
     .\start-lab.ps1                 # full lab with repository (laboperator)
     .\start-lab.ps1 -NoRepository   # database-only lab (lab-operator)
+    .\start-lab.ps1 -Demo           # separate synthetic walkthrough, port 58082
     .\start-lab.ps1 -KeepContainers # leave Docker containers up on exit
     .\start-lab.ps1 -Stop           # clean up after a closed window
 #>
 [CmdletBinding()]
 param(
+    [switch]$Demo,
     [switch]$NoRepository,
     [switch]$KeepContainers,
     [switch]$NoBrowser,
@@ -35,6 +37,13 @@ $labEnv  = Join-Path $local 'lab.env'
 $logDir  = Join-Path $local 'logs'
 $pidFile = Join-Path $local 'lab.pids'
 $port    = 58080
+if ($Demo) {
+    $NoRepository = $true
+    $KeepContainers = $true
+    $pidFile = Join-Path $local 'demo.pids'
+    $logDir = Join-Path $logDir 'demo'
+    $port = 58082
+}
 $url     = "http://127.0.0.1:$port/"
 
 function Write-Step($message) { Write-Host "==> $message" -ForegroundColor Cyan }
@@ -77,13 +86,13 @@ if (-not (Test-Path $py) -or -not (Test-Path $labEnv)) {
 if ($Stop) {
     Write-Step 'Stopping lab processes'
     Stop-LabProcesses
-    Stop-LabContainers
+    if (-not $Demo) { Stop-LabContainers }
     Write-Host 'Stopped.'
     return
 }
 
 if (Test-Port $port) {
-    throw "Port $port is already in use: the lab may already be running. Use .\start-lab.ps1 -Stop first, or open $url."
+    throw "Port $port is already in use. If the lab is running, open $url."
 }
 
 # --- Docker -----------------------------------------------------------------
@@ -104,10 +113,18 @@ if ($LASTEXITCODE -ne 0) {
 $started = @()
 try {
     Write-Step 'Starting lab database'
-    Invoke-Checked docker compose --env-file $labEnv up --wait db
+    if (-not $Demo -or -not (Test-Port 15438)) {
+        Invoke-Checked docker compose --env-file $labEnv up --wait db
+    }
 
-    Write-Step 'Applying database migrations'
-    Invoke-Checked $py manage.py migrate --no-input
+    if ($Demo) {
+        $env:LAB_ENABLE_REPOSITORY = '0'
+        Write-Step 'Preparing the isolated synthetic walkthrough'
+        Invoke-Checked $py manage.py prepare_demo --settings=poc.demo
+    } else {
+        Write-Step 'Applying database migrations'
+        Invoke-Checked $py manage.py migrate --no-input
+    }
 
     if (-not $NoRepository) {
         Write-Step 'Starting Paperless repository (port 58081)'
@@ -124,9 +141,13 @@ try {
         worker = @('manage.py', 'worker')
     }
     if (-not $NoRepository) { $commands.sync = @('manage.py', 'sync_lab', '--watch') }
+    if ($Demo) {
+        $commands.web += '--settings=poc.demo'
+        $commands.worker += '--settings=poc.demo'
+    }
 
     foreach ($name in $commands.Keys) {
-        Write-Step "Starting $name (log: .local\logs\$name.log)"
+        Write-Step "Starting $name (log: $logDir\$name.log)"
         $process = Start-Process -FilePath $py -ArgumentList $commands[$name] `
             -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput (Join-Path $logDir "$name.log") `

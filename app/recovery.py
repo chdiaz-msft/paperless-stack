@@ -1,4 +1,4 @@
-"""Back up the lab DB (including original PDFs) and rehearse a non-destructive restore."""
+"""Back up local DB originals. Use manage.py recover_archive for standalone Blob copies."""
 
 import argparse
 import hashlib
@@ -150,7 +150,7 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRA
         manifest = configuration(args.repository)
         before = inventory("documents")
         if before["integrity"] is False:
-            raise SystemExit("Original integrity check failed.")
+            raise SystemExit("Local integrity check failed. For standalone copies use manage.py recover_archive.")
         if args.repository:
             with repo.open("xb") as stream:
                 volume_archive(REPOSITORY, restore=False, stream=stream)

@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{% if case %}{{ case.get_reason_display }}{% else %}Open an AP exception{% endif %} · Document lab{% endblock %}
+{% block content %}
+  <link rel="stylesheet" href="{% static 'search.css' %}">
+  <section class="library">
+    <p>
+      <a href="{% url 'ap_exception_list' %}{% if case.resolved_at %}?status=resolved{% endif %}">AP exceptions</a>
+    </p>
+    <header>
+      <h1>{% if case %}{{ case.get_reason_display }}{% else %}Open an AP exception{% endif %}</h1>
+      {% if case %}
+        {% if case.resolved_at %}<span class="status indexed">Resolved</span>{% else %}<span class="status">Waiting for action</span>{% endif %}
+      {% endif %}
+    </header>
+    <p>
+      <a href="{% url 'review' doc.pk %}">Invoice {{ doc.headers.DOC_ID|default:doc.source.filename }}</a>
+      {% if doc.vendor %}· {{ doc.vendor }}{% endif %}
+      · <a href="{% url 'original' doc.source_id %}#page={{ doc.pages.0 }}">Original PDF, page {{ doc.pages.0 }}</a>
+    </p>
+    {% if case %}
+      <section class="panel">
+        <h2>{% if case.resolved_at %}Closed follow-up{% else %}Next action{% endif %}</h2>
+        <p>{{ case.details|linebreaksbr }}</p>
+        <p>
+          <b>{{ case.owner }}</b> · Follow-up {{ case.follow_up|date:"M j, Y" }}
+          {% if case.disputed_amount != None %}· Disputed: {{ case.amount_display }}{% endif %}
+        </p>
+        <small>Opened by {{ case.opened_by }} on {{ case.created_at|date:"M j, Y, H:i T" }}</small>
+        {% if case.resolved_at %}
+          <p>
+            <b>{{ case.get_outcome_display }}</b> · Resolved {{ case.resolved_at|date:"M j, Y, H:i T" }}
+            ({{ case.created_at|timesince:case.resolved_at }} after opening).
+          </p>
+        {% endif %}
+      </section>
+    {% else %}
+      <p>Open an exception only when someone needs to act. An explained partial invoice does not need one.</p>
+    {% endif %}
+    {% if form %}
+      <form method="post">
+        {% csrf_token %}
+        {% include "ap_exception_version.html" %}
+        {% if case %}
+          <input type="hidden" name="action" value="update">
+          <h2>Update follow-up</h2>
+        {% endif %}
+        {{ form.as_p }}
+        <button type="submit" class="primary">{% if case %}Save update{% else %}Open exception{% endif %}</button>
+      </form>
+      {% if case %}
+        <details class="ledger"{% if action == "resolve" %} open{% endif %}>
+          <summary>Resolve exception</summary>
+          <form method="post">
+            {% csrf_token %}
+            {% include "ap_exception_version.html" %}
+            <input type="hidden" name="action" value="resolve">
+            {{ resolution.as_p }}
+            <button type="submit">Record resolution</button>
+          </form>
+        </details>
+      {% endif %}
+    {% endif %}
+    {% if case %}
+      <section class="panel">
+        <h2>Follow-up history</h2>
+        {% for note in case.notes.all %}
+          <article>
+            <small>
+              {% if case.resolved_at and forloop.first %}Resolution{% else %}Update{% endif %}
+              by {{ note.actor }} · {{ note.created_at|date:"M j, Y, H:i T" }}
+            </small>
+            <p>{{ note.text|linebreaksbr }}</p>
+          </article>
+        {% empty %}
+          <p>No follow-up notes yet.</p>
+        {% endfor %}
+      </section>
+    {% endif %}
+    <p><small>AP follow-up does not change extraction review or authorize payment.</small></p>
+  </section>
+{% endblock %}

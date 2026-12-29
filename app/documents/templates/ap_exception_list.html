@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}AP exceptions · Document lab{% endblock %}
+{% block content %}
+  <link rel="stylesheet" href="{% static 'search.css' %}">
+  <section class="library">
+    <header>
+      <h1>AP exceptions</h1>
+      <a href="{% url 'search' %}?type=Invoice">Find an invoice</a>
+    </header>
+    <p>Follow up on invoices that need a buyer, receiver or vendor to act. Resolving an exception does not approve payment.</p>
+    <div class="links" aria-label="Exception status">
+      <a href="{% url 'ap_exception_list' %}"
+         {% if not resolved %}aria-current="page"{% endif %}>Waiting <b>{{ counts.waiting }}</b></a>
+      <a href="?status=resolved"
+         {% if resolved %}aria-current="page"{% endif %}>Resolved <b>{{ counts.resolved }}</b></a>
+    </div>
+    <header>
+      <h2>{% if resolved %}Resolved exceptions{% else %}Waiting for action{% endif %}</h2>
+      {% if resolved %}
+        <small>{{ counts.expected }} of {{ counts.resolved }} resolved as expected differences</small>
+      {% elif page %}
+        <small>Earliest follow-up first</small>
+      {% endif %}
+    </header>
+    {% if page %}
+      <div class="scroll results"
+           role="region"
+           tabindex="0"
+           aria-label="Invoice exceptions">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Reason / invoice</th>
+              <th scope="col">Next action owner</th>
+              <th scope="col">{% if resolved %}Outcome{% else %}Follow-up date{% endif %}</th>
+              <th scope="col">Disputed amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for case in page %}
+              <tr>
+                <td>
+                  <a href="{% url 'ap_exception_detail' case.pk %}">{{ case.get_reason_display }}</a>
+                  <small>
+                    Invoice {{ case.invoice.headers.DOC_ID|default:case.invoice.source.filename }}
+                    {% if case.invoice.vendor %}· {{ case.invoice.vendor }}{% endif %}
+                  </small>
+                </td>
+                <td>{{ case.owner }}</td>
+                <td>
+                  {% if resolved %}
+                    {{ case.get_outcome_display }}
+                    <small>Resolved in {{ case.created_at|timesince:case.resolved_at }}</small>
+                  {% else %}
+                    {{ case.follow_up|date:"M j, Y" }}
+                  {% endif %}
+                </td>
+                <td>{{ case.amount_display }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if page.has_other_pages %}
+        <nav aria-label="Exception pages">
+          {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}
+          Page {{ page.number }} of {{ page.paginator.num_pages }}
+          {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <section class="panel">
+        {% if resolved %}
+          No resolved exceptions.
+        {% else %}
+          No invoices are waiting for action. Open an exception from an invoice only when someone needs to follow up.
+        {% endif %}
+      </section>
+    {% endif %}
+  </section>
+{% endblock %}

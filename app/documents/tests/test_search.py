@@ -77,6 +77,32 @@ class SearchTests(TestCase):
         assert related(origin, self.user) == []
         assert list(self.results(po="001-A")) == [origin]
 
+    def test_po_file_normalizes_pasted_dash_and_scopes_types_and_rows(self) -> None:
+        invoice = self.document("001-A", "002-B", doc_type="Invoice")
+        invoice.lines.create(position=1, page=1, cells={"INTERNAL_PRODUCT_NUMBER": "001-X"})
+        invoice.lines.create(position=2, page=1, cells={"INTERNAL_PRODUCT_NUMBER": "other"})
+        self.document("001-A", doc_type="Invoice", source=self.private)
+        self.document("001-A", doc_type="Pick List")
+        self.document("1-A", doc_type="Invoice")
+        params = {"po": " 001 \u2013 A ", "product": "001-X"}
+        response = self.client.get(reverse("search"), params)
+        assert response.context["kinds"]["Invoice"] == 1
+        assert response.context["kinds"]["Pick List"] == 0
+        assert [r.position for r in response.context["line_docs"][0].matching_rows] == [1]
+        assert [r["document_id"] for r in self.download(**params)] == [str(invoice.pk)]
+        assert self.client.get(reverse("search"), {"po": "001", "mode": "partial"}).context["kinds"] == {}
+
+    def test_queue_counts_distinct_visible_documents_across_pages(self) -> None:
+        flagged = self.document(issues=["Missing PO_NUMBER", "missing_required_po"])
+        for _ in range(25):
+            self.document()
+        self.document(issues=["hidden issue"], source=self.private)
+        self.document(state="Indexed", issues=["resolved"])
+        response = self.client.get(reverse("search"), {"state": "Needs review"})
+        assert response.context["page"][0] == flagged
+        assert response.context["reasons"] == [("Missing PO_NUMBER", "Missing PO number", 1)]
+        self.assertNotContains(response, "hidden issue")
+
     def test_actual_bol_correction_and_supersession_are_immediate(self) -> None:
         self.user.user_permissions.add(
             Permission.objects.get(content_type__app_label="documents", codename="change_document")

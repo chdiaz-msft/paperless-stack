@@ -41,7 +41,9 @@ Plain Paperless stores documents and metadata, and Paperless-AI/GPT suggest meta
 - **Required headers:** `PO_NUMBER`, `DOC_TYPE`, `VENDOR_NAME`, `DOC_DATE` on every type, plus per-type fields (e.g. `TOTAL_AMOUNT`, `DOC_ID`, `SHIPMENT_NO`, `BOL_NUMBER`). A missing required value creates a review issue.
 - **Structured rows** for POs and invoices only: line number, product and vendor item numbers, description, the different quantities, UOM, unit price, discount, line amount, bin, weight. Decimal arithmetic, so values like `1.2345` are kept exactly. Identifiers stay as text, so leading zeros survive.
 - **States and terms used in the UI:** Needs review, approved, Read only, Repository sync state, revision, source pages, page groups, ambiguous boundary, issues, blockers, proposal vs. indexed fact.
-- **Explicitly excluded:** payment or business approvals, GL coding, ERP posting, automatic three-way matching, reviewer assignment, receiving, and freight-invoice workflows.
+- **Accounts payable:** Open an indexed invoice and choose **Compare with purchase order** for reviewed line differences and earlier visible billings.
+  Use **Repeat bills** to compare possible duplicate invoices without removing either original, and **AP exceptions** to assign follow-up, record disputed amounts and track resolution.
+- **Explicitly excluded:** payment or business approvals, GL coding, ERP posting, automatic three-way matching, automatic reviewer assignment, receiving, and freight-invoice workflows.
 - **Data:** synthetic PDFs only (Supplier A and B layouts). The parser targets those two layouts, not arbitrary vendor forms.
 - **Stack in place:** Django 5.2 templates, plain CSS (`app/documents/static/`), vanilla JS for the review screen, Playwright/Edge browser tests. No front-end framework.
 

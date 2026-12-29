@@ -1,12 +1,15 @@
 import hashlib
 import io
 import json
+from collections.abc import Sequence
 from uuid import UUID
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
+from django.core.files import File
 from django.db import DatabaseError, transaction
 from django.db.models import Prefetch, Q
 from django.http import FileResponse, HttpResponse, HttpResponseBase, JsonResponse, QueryDict
@@ -17,6 +20,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from . import extraction, regions
 from .access import editable, restricted_sources, sources, visible
+from .llm import review_state
 from .models import Batch, Document, Event, Projection, Source, Upload
 from .processing import (
     NUMERIC,
@@ -32,29 +36,75 @@ from .processing import (
     run,
     snapshot,
 )
-from .search import related
+from .sample import packet
+from .search import issue_label, related, visible_issues
+from .spend import LimitReached, work_allowed
+from .storage import MAX_FILE, ArchiveError, check_intake, receive, source_bytes
 from .sync import _derived
 from .types import AnyUser, AuthenticatedHttpRequest, JSONObject
 
 MAX_UPLOADS = 25
-MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_ARCHIVE_UPLOADS = 5
+MAX_UPLOAD_BYTES = MAX_FILE
+
+
+def archive_batch(batch: Batch, files: Sequence["File[bytes]"]) -> HttpResponseBase:
+    try:
+        check_intake()
+        if not work_allowed():
+            raise LimitReached
+    except (ArchiveError, DatabaseError, LimitReached):
+        return HttpResponse("Intake unavailable. Keep your originals.", status=503)
+    batch.save()
+    for file in files:
+        filename = file.name or "original.pdf"
+        try:
+            if not file.size or file.size > MAX_UPLOAD_BYTES:
+                raise ArchiveError
+            data = file.read()
+            if len(data) != file.size:
+                raise ArchiveError
+            receive(batch, filename, data)
+        except (OSError, DatabaseError, LimitReached):
+            Upload.objects.create(
+                batch=batch,
+                filename=filename,
+                outcome="No receipt confirmed. Keep the original and retry or contact the operator.",
+            )
+    return redirect("intake")
 
 
 @login_required
 @permission_required("documents.view_document", raise_exception=True)
 @require_http_methods(["GET", "POST"])
 @never_cache
-def intake(request: AuthenticatedHttpRequest) -> HttpResponseBase:
+def intake(request: AuthenticatedHttpRequest) -> HttpResponseBase:  # noqa: C901, PLR0912 -- demo intake paths
+    demo: bool = getattr(settings, "LAB_DEMO", False)
     if request.method == "POST":
         if not request.user.has_perm("documents.change_document"):
             raise PermissionDenied
-        files = request.FILES.getlist("pdf")
-        if not 1 <= len(files) <= MAX_UPLOADS:
-            return HttpResponse("Choose 1 to 25 PDFs.", status=400)
+        batch = Batch(owner=request.user)
+        sample = demo and request.POST.get("sample") == "1"
+        files: Sequence[File[bytes]] = (
+            list(packet(batch.pk.hex[:8].upper())) if sample else request.FILES.getlist("pdf")
+        )
+        limit = MAX_ARCHIVE_UPLOADS if settings.LAB_STANDALONE else MAX_UPLOADS
+        if not 1 <= len(files) <= limit:
+            return HttpResponse(f"Choose 1 to {limit} PDFs.", status=400)
+        if settings.LAB_STANDALONE:
+            return archive_batch(batch, files)
+        allowed: dict[str, str] | None = None
+        if demo and not sample:
+            manifest = settings.BASE_DIR.parent / "phase1" / "fixtures" / "manifest.json"
+            allowed = {
+                item["sha256"]: item["path"]
+                for item in json.loads(manifest.read_text())["sources"]
+                if item["provenance"] == "synthetic"
+            }
         with transaction.atomic():
-            batch = Batch.objects.create(owner=request.user)
+            batch.save()
             for file in files:
-                upload = Upload(batch=batch, filename=file.name or "")
+                upload = Upload(batch=batch, filename="Unrecognized PDF" if allowed is not None else file.name or "")
                 if not file.size or file.size > MAX_UPLOAD_BYTES:
                     upload.outcome = "Rejected: empty file or over 25 MiB"
                 else:
@@ -62,11 +112,17 @@ def intake(request: AuthenticatedHttpRequest) -> HttpResponseBase:
                         data = file.read()
                         if len(data) != file.size:
                             raise OSError("Incomplete upload")
+                        digest = hashlib.sha256(data).hexdigest()
+                        if allowed is not None and digest not in allowed:
+                            upload.outcome = r"Rejected: choose a synthetic PDF from phase1\fixtures."
+                            upload.save()
+                            continue
+                        upload.filename = allowed[digest] if allowed is not None else file.name or ""
                         with transaction.atomic():
                             upload.source, created = Source.objects.get_or_create(
                                 owner=request.user,
-                                sha256=hashlib.sha256(data).hexdigest(),
-                                defaults={"filename": file.name, "data": data},
+                                sha256=digest,
+                                defaults={"filename": upload.filename, "data": data},
                             )
                         upload.outcome = "Received" if created else "Exact duplicate"
                     except (DatabaseError, OSError):
@@ -98,7 +154,21 @@ def intake(request: AuthenticatedHttpRequest) -> HttpResponseBase:
         counts = [len(source.current) for source in unique.values()]  # type: ignore[attr-defined]  # Prefetch to_attr
         batch.source_count = len(unique)  # type: ignore[attr-defined]  # template-only attribute
         batch.document_count = sum(counts)  # type: ignore[attr-defined]  # template-only attribute
-    return render(request, "intake.html", {"batches": batches})
+        batch.po_keys = sorted(  # type: ignore[attr-defined]  # template-only attribute
+            {
+                key
+                for source in unique.values()
+                for doc in source.current  # type: ignore[attr-defined]  # Prefetch to_attr
+                for key in doc.headers.get("PO_NUMBER", [])
+            }
+        )
+        for upload in batch.uploads.all():
+            if upload.source is None:
+                continue
+            for doc in upload.source.current:  # type: ignore[attr-defined]  # Prefetch to_attr
+                if doc.issues:
+                    doc.first_issue = issue_label(doc.issues[0])
+    return render(request, "intake.html", {"batches": batches, "demo": demo})
 
 
 @login_required
@@ -152,7 +222,11 @@ def retry(request: AuthenticatedHttpRequest, pk: UUID) -> HttpResponseBase:
 def original(request: AuthenticatedHttpRequest, pk: UUID) -> HttpResponseBase:
     allowed = sources(request.user).exclude(pk__in=restricted_sources(request.user))
     source = get_object_or_404(allowed, pk=pk)
-    return FileResponse(io.BytesIO(bytes(source.data)), filename=source.filename, content_type="application/pdf")
+    try:
+        data = source_bytes(source)
+    except ArchiveError:
+        return HttpResponse("Verified original unavailable.", status=503)
+    return FileResponse(io.BytesIO(data), filename=source.filename, content_type="application/pdf")
 
 
 def retryable(doc: Document, job: Projection | None) -> bool:
@@ -184,6 +258,10 @@ def retryable(doc: Document, job: Projection | None) -> bool:
 def payload(doc: Document, user: AnyUser) -> JSONObject:
     history = doc.source.events.filter(Q(document=doc) | Q(document=None)).order_by("-created_at")
     current = snapshot(doc)
+    table = extraction.table_context(doc.source.analysis, doc.pages) if doc.doc_type in ROW_TYPES else None
+    currencies = {row["CURRENCY"] for row in current["rows"] if row.get("CURRENCY")}
+    if table and len(currencies) == 1:
+        table["currency"] = next(iter(currencies))
     job = Projection.objects.filter(document=doc, revision=doc.revision).first()
     retired = doc.source.documents.filter(active=False).order_by("-grouping_revision").prefetch_related("lines")
     return {
@@ -215,12 +293,15 @@ def payload(doc: Document, user: AnyUser) -> JSONObject:
         },
         "numeric": sorted(NUMERIC),
         "eligibility": eligibility(doc, current["rows"]),
-        "table": extraction.table_context(doc.source.analysis, doc.pages) if doc.doc_type in ROW_TYPES else None,
+        "table": table,
+        "currencies": extraction.CURRENCIES,
         "revision": doc.revision,
         "source_revision": doc.source.revision,
         "pdf_url": reverse("original", args=[doc.source_id]),
         "page_count": len(doc.source.analysis),
         "sync_state": job.state if job else doc.sync_state,
+        "standalone": settings.LAB_STANDALONE,
+        "model_state": review_state(doc),
         "sync_error": job.error if job else "",
         "can_retry": retryable(doc, job),
         "groups": list(
@@ -232,6 +313,7 @@ def payload(doc: Document, user: AnyUser) -> JSONObject:
         "candidate": doc.candidate,
         "can_edit": editable(doc, user),
         "related": related(doc, user),
+        "display_issues": visible_issues(doc.issues),
         "history": [
             {
                 "actor": e.actor,
@@ -258,6 +340,8 @@ def edit(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TODO.m
         raise ValueError("Select one of the six supported types.")
     before = snapshot(doc)
     if action == "retry_sync":
+        if settings.LAB_STANDALONE:
+            raise ValueError("Repository publishing is disabled.")
         job = Projection.objects.select_for_update().filter(document=doc, revision=doc.revision).first()
         if job is None or not retryable(doc, job) or not eligibility(doc, before["rows"])["eligible"]:
             raise ValueError("This sync cannot be retried. Check the current revision and reconcile the repository.")
@@ -282,6 +366,8 @@ def edit(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TODO.m
         docs = group(doc.source, json.loads(form.get("groups", "")), user.username, note)
         return next(item for item in docs if doc.pages[0] in item.pages)
     proposal = checked_proposal(doc) if action == "accept" and doc.candidate else None
+    if action == "rerun" and settings.LAB_STANDALONE and review_state(doc) != "Manual":
+        raise ValueError("Review the current extraction or retry the failed job.")
     doc.revision += 1
     if action == "rerun" and not doc.candidate:
         if doc.sync_state in ("Pending", "Running"):
@@ -297,14 +383,17 @@ def edit(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TODO.m
     elif action in ("save", "approve"):
         if doc.candidate:
             raise ValueError("Accept or discard the pending proposal first.")
-        if doc.doc_type != kind:
+        if doc.doc_type != kind and not settings.LAB_STANDALONE:
             raise ValueError("Rerun extraction after changing the document type.")
+        evidence = dict(doc.evidence)
+        if doc.doc_type != kind:
+            evidence.pop("DOC_TYPE", None)
         result = {
             "headers": json.loads(form.get("headers", "")),
             "rows": json.loads(form.get("rows", "")),
             "doc_type": kind,
             "issues": doc.extraction_issues,
-            "evidence": doc.evidence,
+            "evidence": evidence,
         }
         apply_values(doc, result, action == "approve", note)
     else:
@@ -337,7 +426,11 @@ def edit(  # noqa: C901, PLR0912, PLR0915 -- pre-existing; see GUARDRAILS_TODO.m
 def review_regions(request: AuthenticatedHttpRequest, pk: UUID) -> JsonResponse:
     """Where reviewed values are printed. Separate from the page: scans need OCR on first view."""
     doc = get_object_or_404(visible(request.user).select_related("source"), pk=pk)
-    return JsonResponse(regions.locate(bytes(doc.source.data), doc.source.analysis, snapshot(doc), doc.source.sha256))
+    try:
+        data = source_bytes(doc.source)
+    except ArchiveError:
+        return JsonResponse({"error": "Verified original unavailable."}, status=503)
+    return JsonResponse(regions.locate(data, doc.source.analysis, snapshot(doc), doc.source.sha256))
 
 
 @login_required
@@ -350,7 +443,11 @@ def review(  # noqa: C901, PLR0911, PLR0912 -- pre-existing; see GUARDRAILS_TODO
     if request.method == "GET":
         doc = get_object_or_404(visible(request.user).select_related("source").defer("source__data"), pk=pk)
         if request.GET.get("pdf") == "group":
-            return FileResponse(io.BytesIO(_derived(doc)), filename=f"{doc.pk}.pdf", content_type="application/pdf")
+            try:
+                data = _derived(doc)
+            except ArchiveError:
+                return HttpResponse("Verified original unavailable.", status=503)
+            return FileResponse(io.BytesIO(data), filename=f"{doc.pk}.pdf", content_type="application/pdf")
         if as_json:
             return JsonResponse(payload(doc, request.user))
         return render(request, "review.html", {"payload": payload(doc, request.user)})

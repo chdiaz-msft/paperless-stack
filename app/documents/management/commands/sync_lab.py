@@ -2,6 +2,7 @@ import time
 from typing import Any
 from uuid import UUID
 
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import OperationalError, close_old_connections
@@ -27,6 +28,8 @@ class Command(BaseCommand):
     def handle(  # noqa: C901 -- pre-existing; see GUARDRAILS_TODO.md
         self, *args: Any, **options: Any
     ) -> None:
+        if settings.LAB_STANDALONE:
+            raise CommandError("Repository publishing is disabled.")
         task_id = options["task_id"]
         if task_id and not options["retry"]:
             raise CommandError("--task-id requires --retry.")

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}AP exception changed · Document lab{% endblock %}
+{% block content %}
+  <section class="panel">
+    <h1>This form is no longer current</h1>
+    <p>The invoice or exception changed, or this form was already submitted. No new changes were saved.</p>
+    <p>
+      <a href="{{ request.path }}">Reload the current record</a> · <a href="{% url 'ap_exception_list' %}">Return to AP exceptions</a>
+    </p>
+  </section>
+{% endblock %}

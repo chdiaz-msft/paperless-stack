@@ -24,6 +24,9 @@ async function run() {
     };
 
     const page = await signIn("reviewer");
+    await page.getByRole("button", { name: "Queue sample batch" }).click();
+    const sample = page.locator("[data-batch]").filter({ hasText: "shipping-" });
+    await expect(sample).toContainText("3 unique sources");
     await page
       .getByLabel("Choose PDFs")
       .setInputFiles(
@@ -37,6 +40,49 @@ async function run() {
     process.stdout.write("uploaded\n");
     await once(process.stdin, "data");
     process.stdin.pause();
+    await expect(sample).toContainText("6 logical documents");
+    const samplePO = await sample.locator(".batch-links a").first().innerText();
+    await sample.getByRole("link", { name: /Overstock Sheet/ }).click();
+    await expect(page.locator(".rv-text")).toContainText(`File with order ${samplePO}`);
+    await expect(page.locator("#header-PO_NUMBER")).toHaveValue("");
+    await page.locator("#header-PO_NUMBER").fill(samplePO);
+    await page.getByLabel("Review note").fill("Verified against the dock note on page 4.");
+    await page.getByRole("button", { name: "Approve review" }).click();
+    await expect(page.locator(".rv-tag")).toHaveText("Indexed");
+    await page.getByRole("link", { name: samplePO, exact: true }).click();
+    await expect(page.locator(".results tbody tr")).toHaveCount(6);
+    await expect(page.locator(".library")).toContainText("1 indexed · 5 provisional");
+    await page.locator(".ledger summary").click();
+    await expect(page.locator(".ledger")).toContainText("649.20");
+    await expect(page.locator(".ledger")).toContainText("693.60");
+    await page.locator(".ledger").getByRole("link", { name: "00634" }).first().click();
+    await expect(page.locator(".ledger tbody tr:has(td)")).toHaveCount(2);
+    await expect(page.locator(".ledger")).toContainText("36");
+    await expect(page.locator(".ledger")).toContainText("48");
+    await page
+      .locator(".ledger tbody")
+      .filter({ hasText: "Purchase Order" })
+      .getByRole("link", { name: /Line 3/ })
+      .click();
+    await expect(page.locator("#pdf-status")).toContainText("Page 2 · Current document");
+    // Located rows are outlined from regions; the text-layer match is the fallback.
+    await expect(page.locator("#pdf-sheet :is(.rv-mark, .source-match)").first()).toBeVisible();
+    await expect(page.getByLabel("Row 3 ORDERED_QUANTITY")).toHaveValue("48");
+    await page.getByLabel("Review note").fill("Checked PO quantities against both pages.");
+    await page.getByRole("button", { name: "Approve review" }).click();
+    await expect(page.locator(".rv-tag")).toHaveText("Indexed");
+    await page.getByRole("link", { name: "Batches" }).click();
+    await sample.getByRole("link", { name: /Invoice · pp/ }).click();
+    await page.getByLabel("Review note").fill("Checked invoiced items against the original.");
+    await page.getByRole("button", { name: "Approve review" }).click();
+    await page.getByRole("link", { name: "Compare with purchase order" }).click();
+    await expect(page.locator("main")).toContainText("44.40");
+    await expect(page.locator("main")).toContainText("00634");
+    await page.getByRole("link", { name: "AP exceptions", exact: true }).first().click();
+    await expect(page.locator("main h1")).toBeVisible();
+    await page.getByRole("link", { name: "Repeat bills", exact: true }).first().click();
+    await expect(page.locator("main h1")).toBeVisible();
+    await page.getByRole("link", { name: "Batches" }).click();
     // No reload: the intake page polls the worker and refreshes the batch itself.
     await expect(supplier).toContainText("8 documents");
     const exception = page.locator("article").filter({ hasText: "exceptions.pdf" });
@@ -44,16 +90,38 @@ async function run() {
       .getByRole("link", { name: "Pick List · pp. 1", exact: true })
       .getAttribute("href");
 
+    await page.getByRole("link", { name: "Library" }).click();
+    await page.locator(".links a").filter({ hasText: "000123-A" }).click();
+    await expect(page.locator(".results")).toContainText("BOL-A-001");
+    await page.locator(".ledger summary").click();
+    await expect(page.locator(".ledger")).toContainText("1.2345");
+    await expect(page.locator(".ledger tbody")).toHaveCount(2);
+    const bol = page.locator(".results tr").filter({ hasText: "BOL-A-001" });
+    await bol.getByRole("button", { name: "Preview" }).click();
+    await expect(page.locator("dialog canvas")).toBeVisible();
+    await expect(page.locator("dialog")).toContainText("supplier-a.pdf");
+    await page.keyboard.press("Escape");
+    await expect(bol.getByRole("button", { name: "Preview" })).toBeFocused();
+    await bol.getByRole("link", { name: "000124-A" }).click();
+    await expect(page.locator(".results tbody tr")).toHaveCount(4);
+    await expect(bol).toHaveCount(1);
+    await page.getByRole("link", { name: "Review queue" }).click();
+    await page.locator(".reasons a").filter({ hasText: "Missing PO number" }).click();
+    await expect(page.locator("#id_issue")).toHaveValue("Missing PO_NUMBER");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.setViewportSize({ width: 1280, height: 720 });
+
     const search = async (po) => {
       await page.getByRole("link", { name: "Library" }).click();
       await page.getByRole("textbox", { name: "PO number" }).fill(po);
-      await page.getByRole("textbox", { name: "Document type" }).fill("Purchase Order");
+      await page.getByRole("combobox", { name: "Document type" }).fill("Purchase Order");
       await page.getByRole("button", { name: "Search" }).click();
       await expect(page.locator(".results tbody tr")).toHaveCount(1);
       await expect(page.locator(".results")).toContainText(po);
     };
     await search("000123-A");
-    await page.getByRole("link", { name: "Purchase Order" }).click();
+    await page.getByRole("link", { name: "Purchase Order", exact: true }).click();
     const orderUrl = page.url();
     const originalUrl = await page.getByRole("link", { name: "Open PDF" }).getAttribute("href");
     await expect(page.locator("#pdf-sheet canvas")).toBeVisible({ timeout: 15000 });
@@ -84,7 +152,27 @@ async function run() {
     await page.locator("#zoom-fit").click();
     await price.focus();
     await expectHighlight("1.2345");
+    await page.getByRole("button", { name: "One row at a time" }).click();
+    await page.getByRole("button", { name: "Next row", exact: true }).click();
+    await expect(page.getByLabel("Row 2 UNIT_PRICE")).toHaveValue("2.0000");
+    await expect(price).toBeHidden();
+    await page.getByRole("button", { name: "Show table" }).click();
+    await expect(price).toBeVisible();
     const firstRowId = await page.locator("#review-data").evaluate((el) => JSON.parse(el.textContent).rows[0].id);
+    const currency = page.getByLabel("Currency", { exact: true });
+    const originalCurrency = await currency.inputValue();
+    await expect(currency).toHaveValue("USD");
+    await currency.selectOption("CAD");
+    await expect(page.getByLabel("Row 1 CURRENCY", { exact: true })).toHaveValue("CAD");
+    await expect(page.getByLabel("Row 2 CURRENCY", { exact: true })).toHaveValue("CAD");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.reload();
+    await expect(currency).toHaveValue("CAD");
+    if (process.env.LAB_BROWSER_SCREENSHOT) {
+      await page.locator("#line-items").screenshot({ path: process.env.LAB_BROWSER_SCREENSHOT });
+    }
+    await currency.selectOption(originalCurrency);
+    await page.getByRole("button", { name: "Save changes" }).click();
     await page.locator("#doc-type").selectOption("Invoice");
     await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
     await page.getByRole("button", { name: "Rerun extraction" }).click();
@@ -191,6 +279,7 @@ async function run() {
     await expect(page.locator("#review-history details[open] p")).toHaveText(
       "Resolved via synthetic supplemental reference",
     );
+    await expect(page.locator("#review-history .rv-changes")).toContainText("000345-A");
 
     await page.goto(orderUrl);
     await page.locator("#page-editor summary").click();

@@ -16,6 +16,7 @@ from typing_extensions import override
 from documents.extraction import REQUIRED, analyze
 from documents.models import Document, Event, Run, Source
 from documents.processing import ROW_FIELDS, ROW_TYPES, grouping_hash, store_run
+from documents.storage import source_bytes
 
 SYNTHETIC = {
     "83210732a35022f5f5b3b05e29a94a89109951b83a3271855ee9b0eda5a4577b",
@@ -138,7 +139,7 @@ class Command(BaseCommand):
             raise CommandError("Use an unlinked local document without a pending proposal.")
         revision, grouping = doc.revision, grouping_hash(doc)
         try:
-            result, version = model_result(bytes(doc.source.data), doc.pages)
+            result, version = model_result(source_bytes(doc.source), doc.pages)
             with transaction.atomic():
                 source = Source.objects.select_for_update().get(pk=doc.source_id)
                 doc = Document.objects.select_for_update().get(pk=doc.pk)

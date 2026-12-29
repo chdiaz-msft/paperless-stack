@@ -97,6 +97,34 @@ class StructuredRows(TestCase):
         assert self.doc.revision == 1
         assert not self.doc.event_set.filter(action="save").exists()
 
+    def test_currency_defaults_without_overriding_printed_currency(self) -> None:
+        assert all(row["CURRENCY"] == "EUR" for row in self.rows)
+        analysis: list[extraction.Page] = [
+            {"text": page["text"].replace("Currency: EUR\n", ""), "issues": page["issues"]}
+            for page in self.source.analysis
+        ]
+        source = Source.objects.create(owner=self.source.owner, sha256="no-currency", data=b"", analysis=analysis)
+        doc = group(source, [[1, 2]], "worker")[0]
+        assert all(line.cells["CURRENCY"] == "USD" for line in doc.lines.all())
+        assert all("CURRENCY" not in line.evidence["fields"] for line in doc.lines.all())
+        assert extraction.table_context(analysis, [1, 2])["currency"] == "USD"
+        self.doc = doc
+        self.url = reverse("review", args=[doc.pk])
+        rows = snapshot(doc)["rows"]
+        rows[0]["CURRENCY"] = None
+        result = self.post("save", rows)
+        assert result["rows"][0]["CURRENCY"] == "USD"
+
+    def test_currency_selection_persists_and_rejects_invalid_codes(self) -> None:
+        rows = [dict(row, CURRENCY="CAD") for row in self.rows]
+        result = self.post("save", rows)
+        assert result["table"]["currency"] == "CAD"
+        assert all(row["CURRENCY"] == "CAD" for row in result["rows"])
+        response = self.client.get(self.url)
+        assert response.context["payload"]["table"]["currency"] == "CAD"
+        self.post("save", [dict(rows[0], CURRENCY="dollars"), rows[1]], status=400)
+        assert all(line.cells["CURRENCY"] == "CAD" for line in self.doc.lines.all())
+
     def test_split_merge_history_and_explicit_rerun(self) -> None:
         first, second = self.rows
         key = first["id"]

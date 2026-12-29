@@ -14,6 +14,18 @@ from documents.models import Document, Source
 
 
 class RecoveryTests(TestCase):
+    def test_local_dump_cannot_be_mistaken_for_archive_backup(self) -> None:
+        with (
+            patch("sys.argv", ["recovery.py", "backup"]),
+            patch("recovery.BACKUPS"),
+            patch("recovery.configuration"),
+            patch("recovery.inventory", return_value={"integrity": False}),
+            patch("recovery.db") as dump,
+            pytest.raises(SystemExit, match="recover_archive"),
+        ):
+            recovery.main()
+        dump.assert_not_called()
+
     def test_inventory_detects_in_place_edits_and_corrupted_original(self) -> None:
         def query(*args: str, **_kwargs: object) -> SimpleNamespace:
             with connection.cursor() as cursor:

@@ -1,0 +1,51 @@
+name: Prototype infrastructure
+on:
+  workflow_dispatch:
+    inputs:
+      layer:
+        type: choice
+        required: true
+        options: [foundation, archive-primary, archive-secondary, model]
+      operation:
+        type: choice
+        required: true
+        options: [preview, apply]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency: prototype-infrastructure
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: prototype-${{ inputs.layer }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Validate parameters and preview or apply one layer
+        env:
+          LAYER: ${{ inputs.layer }}
+          OPERATION: ${{ inputs.operation }}
+          GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          PARAMETERS: ${{ vars.ARM_PARAMETERS }}
+        run: |
+          set -euo pipefail
+          template="${LAYER%%-*}"
+          file="$RUNNER_TEMP/params.json"
+          jq -e 'if has("pgAdminPassword") then
+            select(.pgAdminPassword.reference.keyVault.id and (.pgAdminPassword | has("value") | not))
+            else . end' <<< "$PARAMETERS" > "$file"
+          args=(--resource-group "$GROUP" --template-file "infra/prototype/$template.bicep" --parameters "@$file")
+          az deployment group validate "${args[@]}" --output none
+          az deployment group what-if "${args[@]}" --result-format ResourceIdOnly
+          if [[ "$OPERATION" == apply ]]; then
+            az deployment group create "${args[@]}" --mode Incremental --query properties.outputs
+          fi

@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: documents
       POSTGRES_PASSWORD: ${LAB_PASSWORD:?Run python setup_lab.py first}
     ports:
-      - "127.0.0.1:55438:5432"
+      - "127.0.0.1:15438:5432"
     volumes:
       - lab-data:/var/lib/postgresql
     healthcheck:

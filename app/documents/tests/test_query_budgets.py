@@ -12,7 +12,8 @@ from documents.processing import group
 from documents.tests.factories import POReferenceFactory, SourceFactory, UserFactory, grant
 
 # Measured 2026-12-19; identical at 1 and 12 results. Lower them when you remove queries.
-SEARCH, EXPORT, INTAKE, REVIEW = 9, 8, 6, 17
+# SEARCH includes the exact-PO file's per-type count aggregate.
+SEARCH, EXPORT, INTAKE, REVIEW = 10, 8, 6, 17
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("_no_repository")]
 

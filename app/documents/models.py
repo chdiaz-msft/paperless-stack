@@ -7,6 +7,8 @@ from django.db import models
 from django.db.models.base import ModelBase
 from typing_extensions import override
 
+from . import ap_exception_models, ap_repeat_models  # noqa: F401 -- register AP models during Django model discovery
+
 
 class Record(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -53,6 +55,39 @@ class Upload(Record):
 
     def __str__(self) -> str:
         return f"{self.filename}: {self.outcome}"
+
+
+class Archive(Record):
+    """A charged reservation; receipt is set only after both copies verify."""
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    sha256 = models.CharField(max_length=64)
+    filename = models.TextField()
+    size = models.PositiveBigIntegerField()
+    pages = models.PositiveIntegerField()
+    attempts = models.PositiveIntegerField(default=0)
+    receipt = models.OneToOneField(Source, null=True, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = (models.UniqueConstraint(fields=["owner", "sha256"], name="archive_original"),)
+
+    def __str__(self) -> str:
+        return f"Archive {self.pk}"
+
+
+class HostingBudget(models.Model):
+    month = models.DateField()
+    pages = models.PositiveIntegerField(default=0)
+    original_bytes = models.PositiveBigIntegerField(default=0)
+    requests = models.PositiveIntegerField(default=0)
+    downloads = models.PositiveIntegerField(default=0)
+    egress = models.PositiveBigIntegerField(default=0)
+    projected_usd = models.DecimalField(max_digits=14, decimal_places=6)
+    paused = models.BooleanField(default=True)
+    restricted = models.BooleanField(default=False)
+
+    def __str__(self) -> str:
+        return f"Hosting budget {self.month}"
 
 
 class VendorAlias(models.Model):

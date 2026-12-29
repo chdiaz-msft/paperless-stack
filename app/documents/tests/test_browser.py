@@ -14,7 +14,7 @@ from documents.models import Source
 
 
 @skipUnless(os.environ.get("LAB_BROWSER") == "1", "Set LAB_BROWSER=1 to run the Edge test")
-@override_settings(LAB_REPOSITORY_URL="")
+@override_settings(LAB_REPOSITORY_URL="", LAB_DEMO=True)
 class BrowserTests(StaticLiveServerTestCase):
     host = "127.0.0.1"
 
